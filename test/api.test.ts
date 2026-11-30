@@ -1,0 +1,95 @@
+import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { openDb, type DbHandle } from "../src/db/client.js";
+import { createMockProvider } from "../src/flights/providers/mock.js";
+import { ProviderError, type FlightProvider } from "../src/flights/types.js";
+
+let handle: DbHandle;
+let app: FastifyInstance;
+const mock = createMockProvider({ today: () => new Date("2026-11-30T00:00:00Z") });
+let failNext = false;
+const provider: FlightProvider = {
+  info: mock.info,
+  search: (r, s) => (failNext ? Promise.reject(new ProviderError("Fornitore giù", 503)) : mock.search(r, s)),
+};
+
+beforeAll(async () => {
+  // Database PostgreSQL vero (PGlite in memoria) con le stesse migrazioni della produzione
+  handle = await openDb({ pgliteDir: "memory://" });
+  app = await buildApp({ config: loadConfig({ DEV_AUTH_BYPASS: "1", DEV_USER_NAME: "Anna Test" }), db: handle.db, provider });
+});
+afterAll(async () => {
+  await app.close();
+  await handle.close();
+});
+
+const search = (body: object) => app.inject({ method: "POST", url: "/api/searches", payload: body });
+
+describe("API", () => {
+  it("pagine e intestazioni di sicurezza", async () => {
+    for (const url of ["/", "/storico"]) {
+      const r = await app.inject(url);
+      expect(r.statusCode).toBe(200);
+      expect(r.body).toContain("Configuratore voli");
+      expect(r.headers["content-security-policy"]).toContain("default-src 'self'");
+    }
+    expect((await app.inject("/static/ui/app.css")).statusCode).toBe(200);
+  });
+
+  it("suggerisce aeroporti per città, codice e senza accenti", async () => {
+    const r = (q: string) => app.inject(`/api/airports?q=${encodeURIComponent(q)}`).then((x) => x.json().airports.map((a: { code: string }) => a.code));
+    expect(await r("roma")).toEqual(expect.arrayContaining(["FCO", "CIA"]));
+    expect((await r("lhr"))[0]).toBe("LHR");
+    expect(await r("zurigo")).toEqual(["ZRH"]);
+    expect(await r("")).toEqual([]);
+  });
+
+  it("cerca, salva e rilegge una ricerca uguale a quella restituita", async () => {
+    const r = await search({ origin: "FCO", destination: "JFK", departDate: "2027-03-10", returnDate: "2027-03-17", adults: 2 });
+    expect(r.statusCode).toBe(201);
+    const res = r.json();
+    expect(res.offers.length).toBeGreaterThan(0);
+    expect(res.offers[0].badges).toContain("best");
+    expect(res.provider.testData).toBe(true);
+    const again = await app.inject(`/api/searches/${res.id}`);
+    expect(again.statusCode).toBe(200);
+    expect(again.json().offers).toEqual(res.offers);
+    expect(again.json().request).toEqual(res.request);
+    expect(res.by).toBe("Anna Test");
+  });
+
+  it("errori di validazione nel formato della modale", async () => {
+    const r = await search({ origin: "FCO", destination: "FCO", departDate: "2027-13-01" });
+    expect(r.statusCode).toBe(400);
+    const paths = r.json().errors.map((e: { path: string }) => e.path);
+    expect(paths).toEqual(expect.arrayContaining(["departDate"]));
+  });
+
+  it("errore del fornitore: messaggio leggibile e ricerca salvata nello storico", async () => {
+    failNext = true;
+    const r = await search({ origin: "MXP", destination: "CDG", departDate: "2027-04-01" });
+    failNext = false;
+    expect(r.statusCode).toBe(503);
+    expect(r.json().detail).toBe("Fornitore giù");
+    const saved = await app.inject(`/api/searches/${r.json().searchId}`);
+    expect(saved.json()).toMatchObject({ error: "Fornitore giù", offers: [] });
+  });
+
+  it("storico filtrato per tratta e andamento del prezzo", async () => {
+    await search({ origin: "BLQ", destination: "BCN", departDate: "2027-05-01" });
+    await search({ origin: "BLQ", destination: "BCN", departDate: "2027-05-08" });
+    const list = (await app.inject("/api/searches?origin=BLQ&destination=BCN")).json().searches;
+    expect(list).toHaveLength(2);
+    expect(list[0].minPriceCents).toBeGreaterThan(0);
+    const h = (await app.inject("/api/history?origin=BLQ&destination=BCN")).json().points;
+    expect(h.map((p: { departDate: string }) => p.departDate)).toEqual(["2027-05-01", "2027-05-08"]);
+    expect(typeof h[0].minPriceCents).toBe("number");
+  });
+
+  it("ricerca inesistente o id non valido: 404", async () => {
+    expect((await app.inject("/api/searches/00000000-0000-0000-0000-000000000000")).statusCode).toBe(404);
+    expect((await app.inject("/api/searches/nope")).statusCode).toBe(404);
+  });
+});

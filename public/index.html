@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ricerca voli · Configuratore voli</title>
+<link rel="icon" href="/static/ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/ui/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg></span>Configuratore voli</a>
+  <nav class="main" aria-label="Sezioni">
+    <a href="/" aria-current="page">Ricerca</a>
+    <a href="/storico">Storico</a>
+  </nav>
+  <div class="user"><span id="provider-pill" class="pill info">…</span><span id="me"></span><a href="/auth/logout" id="logout">Esci</a></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <h1>Cerca e confronta voli</h1>
+    <p class="sub">Ogni ricerca resta nello storico e si può riaprire.</p>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Ricerca</h2><span class="hint" id="test-hint" hidden>Dati di prova: compagnie e prezzi inventati</span></div>
+    <form class="panel-body search-form" id="search-form" novalidate autocomplete="off">
+      <div class="row">
+        <div class="seg" role="group" aria-label="Tipo di viaggio" id="trip-type">
+          <button type="button" data-v="oneway" aria-pressed="false">Solo andata</button>
+          <button type="button" data-v="round" aria-pressed="true">Andata e ritorno</button>
+        </div>
+      </div>
+      <div class="grid">
+        <label class="field"><span>Da</span><input type="text" id="origin" placeholder="Città o aeroporto" spellcheck="false"></label>
+        <button type="button" class="ghost swap" id="swap" aria-label="Inverti partenza e arrivo" data-tip="Inverti partenza e arrivo">⇄</button>
+        <label class="field"><span>A</span><input type="text" id="destination" placeholder="Città o aeroporto" spellcheck="false"></label>
+        <div class="field"><span id="lbl-depart">Andata</span><button type="button" class="datebtn" id="depart" aria-labelledby="lbl-depart"></button></div>
+        <div class="field" id="return-wrap"><span id="lbl-return">Ritorno</span><button type="button" class="datebtn" id="return" aria-labelledby="lbl-return"></button></div>
+      </div>
+      <div class="grid grid-2">
+        <div class="field"><span>Adulti</span><div class="counter" data-min="1" data-max="9" id="adults"></div></div>
+        <div class="field"><span>Bambini</span><div class="counter" data-min="0" data-max="8" id="children" data-tip="Dai 2 agli 11 anni"></div></div>
+        <label class="field"><span>Classe</span>
+          <select id="cabin">
+            <option value="economy">Economy</option>
+            <option value="premium_economy">Premium economy</option>
+            <option value="business">Business</option>
+            <option value="first">Prima</option>
+          </select>
+        </label>
+        <div class="field"><span>Scali</span>
+          <div class="seg" role="group" aria-label="Scali" id="stops">
+            <button type="button" data-v="" aria-pressed="true">Qualsiasi</button>
+            <button type="button" data-v="0" aria-pressed="false">Diretto</button>
+            <button type="button" data-v="1" aria-pressed="false">Max 1</button>
+          </div>
+        </div>
+      </div>
+      <p class="field-err" id="form-err" role="alert" hidden></p>
+      <div class="actions"><button type="submit" class="primary" id="go">Cerca voli</button></div>
+    </form>
+  </section>
+
+  <section class="panel" id="results" hidden>
+    <div class="panel-head">
+      <h2 id="res-title">Risultati</h2>
+      <span class="hint" id="res-meta"></span>
+    </div>
+    <div class="panel-body">
+      <div class="filters">
+        <div class="seg" role="group" aria-label="Ordina per" id="sort">
+          <button type="button" data-v="best" aria-pressed="true">Migliori</button>
+          <button type="button" data-v="price" aria-pressed="false">Prezzo</button>
+          <button type="button" data-v="duration" aria-pressed="false">Durata</button>
+          <button type="button" data-v="depart" aria-pressed="false">Partenza</button>
+        </div>
+        <button type="button" class="sm" id="carrier-filter">Compagnie</button>
+        <label class="check"><input type="checkbox" id="f-bag"> Bagaglio in stiva</label>
+        <label class="check"><input type="checkbox" id="f-refund"> Rimborsabile</label>
+        <span class="muted" id="res-count"></span>
+      </div>
+      <div id="offer-list" class="offers" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+
+<div class="compare-bar" id="compare-bar" hidden>
+  <span id="compare-count"></span>
+  <button type="button" class="ghost sm" id="compare-clear">Deseleziona</button>
+  <button type="button" class="primary" id="compare-open">Confronta</button>
+</div>
+
+<footer class="foot">Configuratore voli · progetto dimostrativo · <span id="foot-provider"></span></footer>
+<script src="/static/ui/ui.js"></script>
+<script src="/static/fields.js"></script>
+<script src="/static/search.js"></script>
+</body>
+</html>

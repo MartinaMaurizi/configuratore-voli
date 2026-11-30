@@ -1,0 +1,138 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyInstance } from "fastify";
+import { z } from "zod";
+import { entraProvider, type IdentityProvider } from "./auth/entra.js";
+import { HttpError, pageActor, requireActor as actorOf, setupAuth } from "./auth/session.js";
+import type { Config } from "./config.js";
+import type { Db } from "./db/client.js";
+import { suggestAirports } from "./flights/airports.js";
+import { getSearch, listSearches, priceHistory, runSearch } from "./flights/service.js";
+import { CABINS, ProviderError, SearchRequest, type FlightProvider, type ProviderInfo } from "./flights/types.js";
+
+const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
+
+/** Errore di validazione nel formato che UI.errorModal sa mostrare ({detail, errors:[{path, message}]}). */
+function badRequest(err: z.ZodError) {
+  return { detail: "Dati della ricerca non validi", errors: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })) };
+}
+
+const Uuid = z.string().uuid();
+const Iata = z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/);
+
+export interface AppDeps {
+  config: Config;
+  db: Db;
+  provider: FlightProvider;
+  /** Accesso Entra; nei test un'identità finta. Default: Entra se configurato. */
+  identity?: IdentityProvider;
+  logger?: boolean;
+}
+
+export async function buildApp({ config, db, provider, identity, logger = false }: AppDeps): Promise<FastifyInstance> {
+  // dietro un proxy HTTPS: X-Forwarded-* per l'URL pubblico e il cookie Secure
+  const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy: true });
+
+  // Intestazioni di sicurezza: tutto dal nostro dominio, niente script in linea, niente incorniciamento.
+  app.addHook("onSend", async (_req, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "same-origin");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'");
+  });
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof HttpError) return reply.code(err.status).send({ detail: err.message });
+    if (err instanceof z.ZodError) return reply.code(400).send(badRequest(err));
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status >= 500) app.log.error(err);
+    return reply.code(status).send({ detail: status >= 500 || !(err instanceof Error) ? "Errore interno" : err.message });
+  });
+
+  await setupAuth(app, { config, db, identity: identity ?? (config.entra ? entraProvider(config.entra) : undefined) });
+  await app.register(fastifyStatic, { root: PUBLIC_DIR, prefix: "/static/", index: false });
+
+  const pages: Record<string, string> = { "/": "index.html", "/storico": "storico.html" };
+  for (const [url, file] of Object.entries(pages)) {
+    const html = readFileSync(path.join(PUBLIC_DIR, file), "utf8");
+    app.get(url, async (req, reply) => {
+      if (!pageActor(req, reply)) return reply;
+      return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(html);
+    });
+  }
+
+  // Le ricerche salvate con un altro fornitore mostrano comunque un nome leggibile.
+  const known: Record<string, ProviderInfo> = {
+    mock: { id: "mock", label: "Dati di prova", testData: true },
+    duffel: { id: "duffel", label: "Duffel", testData: false },
+    [provider.info.id]: provider.info,
+  };
+  const providerLabel = (id: string): ProviderInfo => known[id] ?? { id, label: id, testData: false };
+
+  // senza login solo il controllo di salute (per Docker)
+  app.get("/api/health", async () => ({ ok: true }));
+
+  app.get("/api/provider", async (req) => {
+    actorOf(req);
+    return { ...provider.info, cabins: CABINS };
+  });
+
+  app.get("/api/airports", async (req) => {
+    actorOf(req);
+    const q = z.object({ q: z.string().max(60).default("") }).parse(req.query);
+    return { airports: suggestAirports(q.q) };
+  });
+
+  app.post("/api/searches", async (req, reply) => {
+    const actor = actorOf(req);
+    const parsed = SearchRequest.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send(badRequest(parsed.error));
+    // se chi ha chiesto chiude la pagina, la chiamata al fornitore si interrompe
+    const ctl = new AbortController();
+    req.raw.on("close", () => { if (!reply.sent) ctl.abort(); });
+    try {
+      const result = await runSearch(db, actor, provider, parsed.data, ctl.signal);
+      return reply.code(201).send(result);
+    } catch (e) {
+      if (e instanceof ProviderError) {
+        const searchId = (e as ProviderError & { searchId?: string }).searchId ?? null;
+        return reply.code(e.status).send({ detail: e.message, kind: "provider", searchId });
+      }
+      throw e;
+    }
+  });
+
+  app.get("/api/searches", async (req, reply) => {
+    const actor = actorOf(req);
+    const q = z
+      .object({
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+        origin: Iata.optional(),
+        destination: Iata.optional(),
+        mine: z.enum(["0", "1"]).optional().transform((v) => v === "1"),
+      })
+      .safeParse(req.query);
+    if (!q.success) return reply.code(400).send(badRequest(q.error));
+    return { searches: await listSearches(db, actor, q.data) };
+  });
+
+  app.get("/api/searches/:id", async (req, reply) => {
+    const actor = actorOf(req);
+    const id = Uuid.safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(404).send({ detail: "Ricerca non trovata" });
+    const s = await getSearch(db, actor, id.data, providerLabel);
+    if (!s) return reply.code(404).send({ detail: "Ricerca non trovata" });
+    return s;
+  });
+
+  app.get("/api/history", async (req, reply) => {
+    actorOf(req);
+    const q = z.object({ origin: Iata, destination: Iata, cabin: z.enum(CABINS).default("economy") }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send(badRequest(q.error));
+    return { points: await priceHistory(db, q.data.origin, q.data.destination, q.data.cabin) };
+  });
+
+  return app;
+}

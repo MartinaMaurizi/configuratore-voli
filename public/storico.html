@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Storico · Configuratore voli</title>
+<link rel="icon" href="/static/ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/ui/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg></span>Configuratore voli</a>
+  <nav class="main" aria-label="Sezioni">
+    <a href="/">Ricerca</a>
+    <a href="/storico" aria-current="page">Storico</a>
+  </nav>
+  <div class="user"><span id="provider-pill" class="pill info">…</span><span id="me"></span><a href="/auth/logout" id="logout">Esci</a></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <h1>Storico ricerche</h1>
+    <p class="sub">Riapri una ricerca o guarda come cambia il prezzo minimo su una tratta.</p>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Tratta</h2><span class="hint">Lascia vuoto per vedere tutte le ricerche</span></div>
+    <form class="panel-body route-filter" id="route-form" novalidate autocomplete="off">
+      <label class="field"><span>Da</span><input type="text" id="h-origin" placeholder="Città o aeroporto" spellcheck="false"></label>
+      <label class="field"><span>A</span><input type="text" id="h-destination" placeholder="Città o aeroporto" spellcheck="false"></label>
+      <label class="field"><span>Classe (andamento)</span>
+        <select id="h-cabin">
+          <option value="economy">Economy</option>
+          <option value="premium_economy">Premium economy</option>
+          <option value="business">Business</option>
+          <option value="first">Prima</option>
+        </select>
+      </label>
+      <div class="actions"><button type="submit" class="primary">Mostra</button><button type="button" class="ghost" id="h-reset">Tutte</button></div>
+    </form>
+  </section>
+
+  <section class="panel" id="trend" hidden>
+    <div class="panel-head"><h2>Andamento del prezzo minimo</h2><span class="hint" id="trend-hint"></span></div>
+    <div id="trend-body"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Ricerche</h2><div class="seg" role="group" aria-label="Di chi" id="scope" hidden><button type="button" data-v="all" aria-pressed="true">Di tutti</button><button type="button" data-v="mine" aria-pressed="false">Mie</button></div><span class="hint" id="list-hint"></span></div>
+    <div id="list-body"><div class="panel-body"><div class="skeleton"></div></div></div>
+  </section>
+</main>
+
+<footer class="foot">Configuratore voli · progetto dimostrativo · <span id="foot-provider"></span></footer>
+<script src="/static/ui/ui.js"></script>
+<script src="/static/fields.js"></script>
+<script src="/static/storico.js"></script>
+</body>
+</html>

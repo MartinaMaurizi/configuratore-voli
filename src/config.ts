@@ -1,0 +1,122 @@
+import { z } from "zod";
+
+export const ROLES = ["user", "manager", "admin"] as const;
+export type Role = (typeof ROLES)[number];
+
+const flag = z
+  .string()
+  .optional()
+  .transform((v) => v === "1" || v?.toLowerCase() === "true");
+const optionalStr = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim() ? v.trim() : undefined));
+const csv = z
+  .string()
+  .optional()
+  .transform((v) => (v ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean));
+
+const Env = z.object({
+  PORT: z.coerce.number().int().default(8090),
+  HOST: z.string().default("127.0.0.1"),
+  NODE_ENV: z.string().default("development"),
+  /** PostgreSQL (docker compose). Senza: PGlite in PGLITE_DIR, solo per sviluppo. */
+  DATABASE_URL: optionalStr,
+  PGLITE_DIR: z.string().default("./.data/pglite"),
+  /** "mock" (dati di prova) | "duffel" */
+  FLIGHT_PROVIDER: z.enum(["mock", "duffel"]).default("mock"),
+  DUFFEL_TOKEN: optionalStr,
+  // ── accesso con Entra ID ──
+  /** chiave del cookie di sessione: obbligatoria se DEV_AUTH_BYPASS non è attivo */
+  APP_SECRET: optionalStr,
+  /** URL pubblico (redirect URI di Entra = PUBLIC_URL/auth/callback); senza, dagli header X-Forwarded-* */
+  PUBLIC_URL: optionalStr,
+  ENTRA_TENANT_ID: optionalStr,
+  ENTRA_CLIENT_ID: optionalStr,
+  ENTRA_CLIENT_SECRET: optionalStr,
+  ENTRA_REQUIRED_GROUP: optionalStr,
+  ENTRA_ADMIN_GROUP: optionalStr,
+  ENTRA_MANAGER_GROUP: optionalStr,
+  ADMIN_USERS: csv,
+  DEV_AUTH_BYPASS: flag,
+  DEV_USER_NAME: z.string().default("Dev"),
+  DEV_USER_EMAIL: z.string().default("dev@local"),
+  DEV_USER_ROLE: z.enum(ROLES).optional(),
+});
+
+export interface EntraConfig {
+  tenantId: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+/** Utente fittizio di sviluppo: stessa forma del profilo che arriva da Entra. */
+export interface DevUser {
+  subject: string;
+  email: string;
+  name: string;
+  role: Role;
+}
+
+export interface Config {
+  port: number;
+  host: string;
+  nodeEnv: string;
+  databaseUrl: string | undefined;
+  pgliteDir: string;
+  flightProvider: "mock" | "duffel";
+  duffelToken: string | undefined;
+  appSecret: string;
+  publicUrl: string | undefined;
+  entra: EntraConfig | undefined;
+  requiredGroup: string | undefined;
+  adminGroup: string | undefined;
+  managerGroup: string | undefined;
+  adminUsers: string[];
+  devAuthBypass: boolean;
+  /** utente fittizio quando DEV_AUTH_BYPASS=1 (uno diverso per email: si simulano più utenti cambiando DEV_USER_EMAIL) */
+  devUser: DevUser | undefined;
+}
+
+/** Host raggiungibile solo dalla macchina locale; un PUBLIC_URL assente conta come locale, uno illeggibile no. */
+function isLocalUrl(url: string | undefined): boolean {
+  if (!url) return true;
+  if (!URL.canParse(url)) return false;
+  const host = new URL(url).hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost") || host.endsWith(".local");
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const e = Env.parse(env);
+  if (e.FLIGHT_PROVIDER === "duffel" && !e.DUFFEL_TOKEN) throw new Error("FLIGHT_PROVIDER=duffel richiede DUFFEL_TOKEN");
+  if (e.NODE_ENV === "production" && !e.DATABASE_URL) throw new Error("in produzione serve DATABASE_URL (PostgreSQL)");
+  if (!e.APP_SECRET && !e.DEV_AUTH_BYPASS) throw new Error("APP_SECRET mancante (obbligatorio quando DEV_AUTH_BYPASS non è attivo)");
+  if (e.APP_SECRET && e.APP_SECRET.length < 32) throw new Error("APP_SECRET troppo corto: almeno 32 caratteri (openssl rand -base64 48)");
+  const entra =
+    e.ENTRA_TENANT_ID && e.ENTRA_CLIENT_ID && e.ENTRA_CLIENT_SECRET
+      ? { tenantId: e.ENTRA_TENANT_ID, clientId: e.ENTRA_CLIENT_ID, clientSecret: e.ENTRA_CLIENT_SECRET }
+      : undefined;
+  if (!entra && !e.DEV_AUTH_BYPASS) throw new Error("configurare ENTRA_TENANT_ID, ENTRA_CLIENT_ID ed ENTRA_CLIENT_SECRET, oppure DEV_AUTH_BYPASS=1 in locale");
+  if (e.DEV_AUTH_BYPASS && (entra || e.NODE_ENV === "production" || !isLocalUrl(e.PUBLIC_URL)))
+    throw new Error("DEV_AUTH_BYPASS vale solo in locale: non con Entra ID configurato, né in produzione, né con PUBLIC_URL su un host pubblico");
+  const email = e.DEV_USER_EMAIL;
+  const devRole: Role = e.DEV_USER_ROLE ?? (e.ADMIN_USERS.includes(email.toLowerCase()) ? "admin" : "user");
+  return {
+    port: e.PORT,
+    host: e.HOST,
+    nodeEnv: e.NODE_ENV,
+    databaseUrl: e.DATABASE_URL,
+    pgliteDir: e.PGLITE_DIR,
+    flightProvider: e.FLIGHT_PROVIDER,
+    duffelToken: e.DUFFEL_TOKEN,
+    appSecret: e.APP_SECRET ?? "dev-secret-solo-locale-dev-secret-solo-locale",
+    publicUrl: e.PUBLIC_URL?.replace(/\/+$/, ""),
+    entra,
+    requiredGroup: e.ENTRA_REQUIRED_GROUP,
+    adminGroup: e.ENTRA_ADMIN_GROUP,
+    managerGroup: e.ENTRA_MANAGER_GROUP,
+    adminUsers: e.ADMIN_USERS,
+    devAuthBypass: e.DEV_AUTH_BYPASS,
+    devUser: e.DEV_AUTH_BYPASS ? { subject: `dev:${email}`, email, name: e.DEV_USER_NAME, role: devRole } : undefined,
+  };
+}
