@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "user:add": "tsx --env-file-if-exists=.env scripts/user-add.ts"
+    "user:add": "tsx --env-file-if-exists=.env scripts/user-add.ts",
+    "users:list": "tsx --env-file-if-exists=.env scripts/users-list.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
