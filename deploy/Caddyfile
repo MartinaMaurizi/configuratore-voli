@@ -2,7 +2,9 @@
 #
 # "app" nel DNS di Docker restituisce l'indirizzo di ogni replica: Caddy li rilegge ogni 5 secondi (repliche aggiunte
 # o tolte), distribuisce a turno le richieste e, se una copia non risponde, riprova su un'altra e la mette da parte
-# per 30 secondi. Caddy aggiunge X-Forwarded-For/-Proto: l'app vede l'IP vero del client (limite ai tentativi).
+# per 30 secondi. Conta come guasto solo una copia che non risponde, non una risposta 5xx: un errore del fornitore
+# voli o un failover del database non devono far scartare copie sane. Caddy sostituisce X-Forwarded-For col vero IP
+# del client (limite ai tentativi).
 :80 {
 	reverse_proxy {
 		dynamic a {
@@ -15,6 +17,5 @@
 		lb_try_interval 250ms
 		fail_duration 30s
 		max_fails 1
-		unhealthy_status 5xx
 	}
 }

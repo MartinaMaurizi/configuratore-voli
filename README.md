@@ -59,7 +59,7 @@ dalla pagina di accesso («Creane uno»). Per provare senza login: `DEV_AUTH_BYP
 Senza `DATABASE_URL` l'app usa **PGlite** (PostgreSQL compilato in WebAssembly) nella cartella `./.data`: stesso SQL e
 stesse migrazioni di PostgreSQL, senza Docker. I test usano PGlite in memoria.
 
-Con Docker: PostgreSQL 16, **2 copie dell'app** e un bilanciatore (vedi «Più copie dell'app»):
+Con Docker: 2 copie dell'app, PostgreSQL 16 con failover automatico e bilanciatori (vedi «Alta affidabilità»):
 
 ```bash
 cp .env.example .env          # APP_SECRET e LOCAL_AUTH=1 (o Entra)
@@ -67,43 +67,53 @@ docker compose up -d --build  # http://localhost:8090
 DATABASE_URL=postgresql://voli:voli@localhost:55433/voli npm run user:add -- --email admin@example.com --name Admin --role admin
 ```
 
-## Più copie dell'app (alta affidabilità)
+## Alta affidabilità: più copie dell'app e failover del database
 
-`docker compose` avvia **2 copie** dell'app (`APP_REPLICAS` per cambiarle) dietro **Caddy**, che distribuisce le
-richieste a turno, riprova su un'altra copia se una non risponde e la esclude per 30 secondi. Se una copia si
-ferma, il sito resta in piedi; quando riparte, torna in giro entro circa 30 secondi.
+`docker compose up -d --build` avvia 10 container:
 
-Provato con Docker: spegnendo una copia sotto richieste continue, nessuna risposta d'errore; una sessione aperta su una
-copia vale sull'altra; 5 password sbagliate distribuite sulle due copie bloccano l'account; due migrazioni lanciate
-insieme su un database vuoto finiscono entrambe senza errori, con le migrazioni registrate una volta sola.
+```
+                 ┌─ app (copia 1) ─┐
+browser → Caddy ─┤                 ├─ HAProxy ─┬─ pg1 (PostgreSQL + Patroni) ─┐
+ :8090           └─ app (copia 2) ─┘   :55433  └─ pg2 (PostgreSQL + Patroni) ─┴─ etcd1 · etcd2 · etcd3
+```
 
-Perché funzioni con più copie, nessuna tiene in memoria qualcosa che conti:
+| Livello | Cosa succede se un pezzo si ferma |
+|---|---|
+| **App** (2 copie, `APP_REPLICAS`) | Caddy manda le richieste all'altra copia; quella ferma torna in giro entro ~30 s da quando riparte. |
+| **Database** (Patroni) | La replica viene promossa primario; HAProxy sposta le connessioni; il vecchio primario, quando torna, si riallinea con `pg_rewind` e diventa replica. |
+| **etcd** (3 nodi) | Decidono a maggioranza: uno può cadere senza conseguenze. |
+| **Caddy, HAProxy** | Restano singoli (in produzione: bilanciatori gestiti o ridondati). |
+
+**Replica sincrona** (`synchronous_mode`): con entrambi i nodi accesi un commit è confermato solo quando è anche sulla
+replica, quindi un failover non perde transazioni confermate; se la replica è giù il primario continua da solo
+(`synchronous_mode_strict: false`).
+
+**Provato** con `bash deploy/failover-demo.sh` (spegne di colpo il primario mentre scrive una riga ogni 0,2 s e
+interroga l'app), due volte: nuovo primario promosso da solo, **tutte le scritture confermate presenti (89/89, 88/88)**,
+scritture ferme ~15 s, `/api/health` in 503 per ~22 s, nessuna copia dell'app riavviata; il vecchio primario riacceso
+torna replica sincrona. I ~20 s vengono da `ttl: 20` in `deploy/patroni/patroni.yml` (Patroni aspetta che scada il
+lock del primario sparito); si possono ridurre, con più rischio di failover inutili su una macchina lenta.
+
+Perché le copie dell'app funzionino insieme, nessuna tiene in memoria qualcosa che conti:
 
 | Cosa | Dove sta | Perché |
 |---|---|---|
-| Sessione | cookie cifrato con `APP_SECRET` (uguale per tutte) | qualunque copia riconosce l'utente: niente sessioni "appiccicose" |
+| Sessione | cookie cifrato con `APP_SECRET` (uguale per tutte) | qualunque copia riconosce l'utente |
 | Limite ai tentativi | tabella `login_failures` | i 5 tentativi valgono in totale, non 5 per copia |
 | Ricerche, utenti, audit | PostgreSQL | dati condivisi |
 | Migrazioni | servizio `migrate` (una volta, prima delle copie) + advisory lock | due copie non modificano le tabelle insieme |
 
-Le copie si fidano di `X-Forwarded-For` (l'IP vero del client, che serve al limite ai tentativi) solo con
-`TRUST_PROXY=1`, impostato in docker compose: lì sono raggiungibili solo da Caddy, che sostituisce l'intestazione
-mandata dal client. Senza un proxy davanti va lasciato spento, altrimenti un client potrebbe inventarsi un IP nuovo a
-ogni tentativo.
-
-Resta in memoria solo una cache dell'utente di un minuto (un cambio di ruolo arriva a tutte le copie entro un minuto).
-`GET /api/health` controlla anche il database e dice quale copia ha risposto (`instance`, anche nell'intestazione
-`X-Instance`): chiamandolo più volte si vede il bilanciamento.
+L'app gestisce le connessioni chiuse da HAProxy durante un failover (`pool.on("error")` in `src/db/client.ts`): senza,
+il processo Node si chiuderebbe. Le copie si fidano di `X-Forwarded-For` solo con `TRUST_PROXY=1` (impostato in
+compose, dove sono raggiungibili solo da Caddy). Resta in memoria solo una cache dell'utente di un minuto.
 
 ```bash
-for i in 1 2 3 4; do curl -s localhost:8090/api/health; echo; done   # instance alterna fra le copie
-docker stop configuratore-voli-app-1      # spegne una copia: il sito resta su, risponde solo l'altra
-docker start configuratore-voli-app-1     # la riaccende: Caddy la rimette in giro
-APP_REPLICAS=3 docker compose up -d       # tre copie
+for i in 1 2 3 4; do curl -s localhost:8090/api/health; echo; done   # "instance" alterna fra le copie
+docker stop configuratore-voli-app-1                                  # una copia giù: il sito resta su
+open http://localhost:7000                                            # HAProxy: quale nodo è primario (verde)
+docker compose exec pg1 /opt/patroni/bin/patronictl -c /etc/patroni/patroni.yml list   # stato del cluster
+bash deploy/failover-demo.sh                                          # failover del database dal vivo
 ```
-
-Non coperto qui: PostgreSQL resta un'istanza sola (in produzione: un servizio gestito con failover, es. Azure
-Database for PostgreSQL o AWS RDS Multi-AZ) e il bilanciatore è uno solo.
 
 ## Accesso con email e password
 
@@ -169,7 +179,8 @@ public/
   fields.js                       calendario, campo aeroporto, contatori
   ui/ui.js, ui/app.css            kit dell'interfaccia: finestre, menu a tendina, suggerimenti; tema chiaro e scuro
 drizzle/                          migrazioni SQL (npm run db:generate dopo aver cambiato lo schema; npm run db:migrate)
-deploy/Caddyfile                  bilanciatore davanti alle copie dell'app
+deploy/                           Caddyfile (bilanciatore dell'app), haproxy.cfg (connessioni al primario),
+                                  patroni/ (immagine PostgreSQL + Patroni), failover-demo.sh
 test/                             vitest
 ```
 

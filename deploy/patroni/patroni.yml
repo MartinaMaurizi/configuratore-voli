@@ -1,0 +1,51 @@
+# Configurazione comune ai nodi; nome, indirizzi, etcd e password arrivano dalle variabili PATRONI_* (docker compose).
+scope: voli
+restapi:
+  listen: 0.0.0.0:8008          # HAProxy chiede qui chi è il primario (GET /primary → 200 solo sul primario)
+etcd3:
+  protocol: http
+bootstrap:
+  dcs:
+    # tempi stretti per una demo: un primario che non rinnova il lock entro ttl secondi viene sostituito
+    ttl: 20
+    loop_wait: 5
+    retry_timeout: 5
+    maximum_lag_on_failover: 1048576
+    # replica sincrona: con entrambi i nodi accesi un commit è confermato solo quando è anche sulla replica,
+    # quindi un failover non perde transazioni. "strict: false": se la replica è giù, il primario continua da solo.
+    synchronous_mode: true
+    synchronous_mode_strict: false
+    postgresql:
+      use_pg_rewind: true       # il vecchio primario, quando torna, si riallinea e diventa replica
+      use_slots: true
+      parameters:
+        wal_level: replica
+        hot_standby: "on"
+        max_wal_senders: 10
+        max_replication_slots: 10
+        wal_log_hints: "on"
+        password_encryption: scram-sha-256
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+    - auth-host: scram-sha-256
+    - auth-local: trust
+  post_bootstrap: /etc/patroni/post_bootstrap.sh
+postgresql:
+  listen: 0.0.0.0:5432
+  data_dir: /var/lib/postgresql/data/patroni
+  pgpass: /tmp/pgpass
+  authentication:
+    superuser:
+      username: postgres
+    replication:
+      username: replicator
+  pg_hba:
+    - local all all trust
+    - host replication replicator 0.0.0.0/0 scram-sha-256
+    - host all all 0.0.0.0/0 scram-sha-256
+tags:
+  nofailover: false
+  noloadbalance: false
+  clonefrom: false
+  nosync: false

@@ -33,7 +33,11 @@ export async function openDb(opts: { databaseUrl?: string; pgliteDir?: string; m
     const pg = (await import("pg")).default;
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-    const pool = new pg.Pool({ connectionString: opts.databaseUrl, max: 10 });
+    const pool = new pg.Pool({ connectionString: opts.databaseUrl, max: 10, connectionTimeoutMillis: 5_000 });
+    // Una connessione inattiva chiusa dal server (es. HAProxy dopo un failover del database) emette "error" sul pool:
+    // senza questo gestore Node chiuderebbe il processo. Il pool la scarta e la prossima query ne apre una nuova,
+    // verso il nuovo primario.
+    pool.on("error", (err) => console.warn(`database: connessione persa (${err.message}); verrà riaperta`));
     if (runMigrations) {
       const conn = await pool.connect();
       try {

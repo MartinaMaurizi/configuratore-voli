@@ -16,6 +16,8 @@ Ricerca e confronto voli; progetto dimostrativo personale. Dettagli in `README.m
 - Segreti (token del fornitore, `APP_SECRET`, `ENTRA_CLIENT_SECRET`) solo in `.env`: mai in git, log o risposte.
 - UI: niente controlli nativi (`alert`/`confirm`, `<select>` visibili, `<datalist>`, `type=date`): `UI.*`
   (`public/ui/ui.js`) e `VF.*` (`public/fields.js`). La CSP non ammette script o `style=""` nel markup.
+- Database HA in compose: Patroni (pg1, pg2) + etcd ×3 + HAProxy (sempre al primario). Il pool `pg` deve gestire
+  `error` (connessioni chiuse al failover). Prova: `bash deploy/failover-demo.sh`.
 - Più copie (docker compose: 2 repliche dietro Caddy): niente stato in memoria che conti. Sessione nel cookie,
   tentativi in `login_failures`, dati in PostgreSQL; migrazioni dal servizio `migrate` (advisory lock in `db/client.ts`).
   `TRUST_PROXY=1` solo dietro Caddy. Guardia: `test/attempts.test.ts` (due copie sullo stesso database).

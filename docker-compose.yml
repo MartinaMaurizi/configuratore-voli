@@ -1,35 +1,84 @@
-# Configuratore voli — più copie dell'app dietro un bilanciatore.
+# Configuratore voli — alta affidabilità: più copie dell'app e database con failover automatico.
 #
 #   cp .env.example .env            (APP_SECRET, LOCAL_AUTH=1 e/o ENTRA_*, FLIGHT_PROVIDER…)
-#   docker compose up -d --build    → http://localhost:8090
-#   curl -s localhost:8090/api/health   (ripetuto: "instance" cambia, risponde ora una copia ora l'altra)
+#   docker compose up -d --build    → app su http://localhost:8090, stato del database su http://localhost:7000
 #
-#   db       PostgreSQL 16, dati nel volume pgdata
-#   migrate  applica le migrazioni una volta ed esce; le copie partono solo se è andato a buon fine
+#   etcd1-3  archivio del cluster: chi è il primario (3 nodi: decidono a maggioranza, uno può cadere)
+#   pg1, pg2 PostgreSQL 16 gestito da Patroni: un primario e una replica sincrona; se il primario cade, Patroni
+#            promuove la replica; il vecchio primario, quando torna, si riallinea e diventa replica
+#   haproxy  unico indirizzo del database per l'app: manda le connessioni sempre al primario
+#   migrate  applica le migrazioni una volta ed esce; le copie dell'app partono solo se è andato a buon fine
 #   app      l'applicazione, APP_REPLICAS copie (default 2), senza porte sull'host
-#   lb       Caddy: unico ingresso, distribuisce le richieste fra le copie e salta quelle che non rispondono
+#   lb       Caddy: unico ingresso dell'app, distribuisce le richieste e salta le copie che non rispondono
 #
-# Le copie non tengono stato in memoria che conti: sessione nel cookie cifrato (stessa APP_SECRET per tutte),
-# limite ai tentativi e dati nel database. Porte legate a 127.0.0.1: non raggiungibili dalla rete.
+# Restano singoli (in produzione: servizi gestiti o ridondati): haproxy e lb.
+# Porte legate a 127.0.0.1: niente è raggiungibile dalla rete.
+
+x-etcd: &etcd
+  image: gcr.io/etcd-development/etcd:v3.6.16
+  command: ["/usr/local/bin/etcd"]
+  restart: unless-stopped
+
+x-etcd-env: &etcd-env
+  ETCD_DATA_DIR: /etcd-data
+  ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+  ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
+  ETCD_INITIAL_CLUSTER: etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+  ETCD_INITIAL_CLUSTER_STATE: new
+  ETCD_INITIAL_CLUSTER_TOKEN: voli-etcd
+
+x-pg: &pg
+  build: ./deploy/patroni
+  depends_on: [ etcd1, etcd2, etcd3 ]
+  restart: unless-stopped
+  # Patroni ferma PostgreSQL in modo pulito: gli serve qualche secondo
+  stop_grace_period: 30s
+
+x-pg-env: &pg-env
+  PATRONI_ETCD3_HOSTS: etcd1:2379,etcd2:2379,etcd3:2379
+  PATRONI_SUPERUSER_PASSWORD: ${PG_SUPERUSER_PASSWORD:-postgres-locale}
+  PATRONI_REPLICATION_PASSWORD: ${PG_REPLICATION_PASSWORD:-replica-locale}
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:-voli}
+
+x-db-url: &db-url postgresql://voli:${APP_DB_PASSWORD:-voli}@haproxy:5432/voli
+
 services:
-  db:
-    image: postgres:16
-    environment:
-      POSTGRES_USER: voli
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-voli}
-      POSTGRES_DB: voli
-    volumes: [ "pgdata:/var/lib/postgresql/data" ]
-    # solo per sviluppo (psql e npm run user:add dall'host): togliere in produzione
-    ports: [ "127.0.0.1:55433:5432" ]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U voli -d voli"], interval: 3s, retries: 20 }
+  etcd1:
+    <<: *etcd
+    environment: { <<: *etcd-env, ETCD_NAME: etcd1, ETCD_ADVERTISE_CLIENT_URLS: "http://etcd1:2379", ETCD_INITIAL_ADVERTISE_PEER_URLS: "http://etcd1:2380" }
+    volumes: [ "etcd1:/etcd-data" ]
+  etcd2:
+    <<: *etcd
+    environment: { <<: *etcd-env, ETCD_NAME: etcd2, ETCD_ADVERTISE_CLIENT_URLS: "http://etcd2:2379", ETCD_INITIAL_ADVERTISE_PEER_URLS: "http://etcd2:2380" }
+    volumes: [ "etcd2:/etcd-data" ]
+  etcd3:
+    <<: *etcd
+    environment: { <<: *etcd-env, ETCD_NAME: etcd3, ETCD_ADVERTISE_CLIENT_URLS: "http://etcd3:2379", ETCD_INITIAL_ADVERTISE_PEER_URLS: "http://etcd3:2380" }
+    volumes: [ "etcd3:/etcd-data" ]
+
+  pg1:
+    <<: *pg
+    environment: { <<: *pg-env, PATRONI_NAME: pg1, PATRONI_RESTAPI_CONNECT_ADDRESS: "pg1:8008", PATRONI_POSTGRESQL_CONNECT_ADDRESS: "pg1:5432" }
+    volumes: [ "pg1:/var/lib/postgresql/data" ]
+  pg2:
+    <<: *pg
+    environment: { <<: *pg-env, PATRONI_NAME: pg2, PATRONI_RESTAPI_CONNECT_ADDRESS: "pg2:8008", PATRONI_POSTGRESQL_CONNECT_ADDRESS: "pg2:5432" }
+    volumes: [ "pg2:/var/lib/postgresql/data" ]
+
+  haproxy:
+    image: haproxy:3.2.27-alpine
+    volumes: [ "./deploy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" ]
+    # 55433: database dall'host (npm run user:add, psql); 7000: pagina di stato. Solo sviluppo.
+    ports: [ "127.0.0.1:55433:5432", "127.0.0.1:7000:7000" ]
+    depends_on: [ pg1, pg2 ]
     restart: unless-stopped
 
   migrate:
     build: .
     command: ["node", "dist/migrate.js"]
     environment:
-      DATABASE_URL: postgresql://voli:${POSTGRES_PASSWORD:-voli}@db:5432/voli
-    depends_on: { db: { condition: service_healthy } }
+      DATABASE_URL: *db-url
+    depends_on: [ haproxy ]
     restart: "no"
 
   app:
@@ -42,11 +91,10 @@ services:
       MIGRATE_ON_START: "0"
       # le copie sono raggiungibili solo da Caddy, che riscrive X-Forwarded-For: ci si può fidare
       TRUST_PROXY: "1"
-      DATABASE_URL: postgresql://voli:${POSTGRES_PASSWORD:-voli}@db:5432/voli
+      DATABASE_URL: *db-url
     deploy:
       replicas: ${APP_REPLICAS:-2}
     depends_on:
-      db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
     restart: unless-stopped
 
@@ -57,4 +105,4 @@ services:
     depends_on: [ app ]
     restart: unless-stopped
 
-volumes: { pgdata: {} }
+volumes: { etcd1: {}, etcd2: {}, etcd3: {}, pg1: {}, pg2: {} }
