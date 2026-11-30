@@ -25,10 +25,20 @@ termini d'uso; anche Amadeus Self-Service ha chiuso nel 2026. L'app quindi parla
 l'interfaccia `FlightProvider` (`src/flights/types.ts`):
 
 - `mock` (predefinito): dati di prova deterministici, con compagnie inventate e la scritta «Dati di prova» in pagina;
+- `serpapi`: **voli e prezzi reali di Google Flights** tramite [SerpApi](https://serpapi.com/google-flights-api)
+  (`src/flights/providers/serpapi.ts`). Solo andata = 1 ricerca SerpApi; andata e ritorno = 1 + `SERPAPI_RETURN_OPTIONS`
+  (default 3), perché Google Flights dà i ritorni di un'andata solo con una seconda chiamata: si completano le andate
+  migliori e si compongono offerte andata + ritorno col prezzo totale. Bagaglio e rimborsabilità non sono disponibili
+  (Google li dà solo come testo). SerpApi legge le pagine di Google Flights: i termini d'uso di Google restano una zona
+  grigia, quindi va bene per una demo, non per un uso commerciale;
 - `duffel`: adattatore per l'API Duffel v2 (`src/flights/providers/duffel.ts`), scritto sulla documentazione e
   provato con una risposta d'esempio; va verificato con un token vero.
 
 Un fornitore nuovo è un adattatore in più: servizio, database e pagine non cambiano.
+
+**Voli reali con SerpApi:** account gratuito su <https://serpapi.com>, poi la chiave da
+<https://serpapi.com/manage-api-key> nel `.env` (`FLIGHT_PROVIDER=serpapi` e `SERPAPI_KEY=…`) e riavvio del server.
+I suggerimenti degli aeroporti coprono un elenco breve; un codice IATA di 3 lettere scritto a mano vale comunque.
 
 ## Avvio
 
@@ -39,7 +49,7 @@ npm install
 cp .env.example .env          # poi in .env: APP_SECRET=<openssl rand -base64 48>
 npm run user:add -- --email admin@example.com --name "Admin" --role admin   # chiede la password (non si vede)
 npm run dev                   # http://localhost:8090 → pagina di accesso
-npm test                      # 56 test
+npm test                      # 62 test
 ```
 
 `npm run dev` e `npm run user:add` leggono da soli il file `.env`. Con `LOCAL_SIGNUP=1` ci si può anche registrare
@@ -108,7 +118,7 @@ src/
                                   entra.ts (OIDC), profile.ts (profilo dai claim Entra)
 scripts/user-add.ts               crea o aggiorna un account con email e password
   db/                             schema.ts (users, audit_events, searches, offers), client.ts (PostgreSQL o PGlite)
-  flights/                        types.ts, providers/ (mock, duffel), compare.ts, service.ts, airports.ts
+  flights/                        types.ts, providers/ (mock, serpapi, duffel), compare.ts, service.ts, airports.ts
 public/
   index.html, storico.html        pagine
   accedi.html, accedi.js          pagina di accesso e registrazione

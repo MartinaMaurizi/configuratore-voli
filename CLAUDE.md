@@ -8,7 +8,8 @@ Ricerca e confronto voli; progetto dimostrativo personale. Dettagli in `README.m
 - I voli arrivano solo da un `FlightProvider` (`src/flights/types.ts`). Fornitore nuovo = adattatore in
   `src/flights/providers/` + una riga in `providers/index.ts`; servizio, DB e pagine non cambiano.
 - Le offerte si salvano normalizzate e classificate (`offers.data`): lo storico non si ricalcola.
-- Dati di prova: compagnie inventate e scritta «Dati di prova» visibile.
+- Dati di prova: compagnie inventate e scritta «Dati di prova» visibile. Voli reali: `serpapi` (Google Flights);
+  ogni chiamata consuma il piano SerpApi, quindi niente chiamate in più del necessario.
 - Password: solo hash scrypt (`src/auth/password.ts`), mai in chiaro né nei log; chi si registra da solo è sempre user.
 - Accesso (`src/auth/`): ogni API chiama `requireActor`, ogni pagina `pageActor`. User = proprie ricerche,
   manager/admin = tutte (`seesAll`); una ricerca altrui risponde 404. `DEV_AUTH_BYPASS` solo in locale.

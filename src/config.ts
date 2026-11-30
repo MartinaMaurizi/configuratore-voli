@@ -23,9 +23,12 @@ const Env = z.object({
   /** PostgreSQL (docker compose). Senza: PGlite in PGLITE_DIR, solo per sviluppo. */
   DATABASE_URL: optionalStr,
   PGLITE_DIR: z.string().default("./.data/pglite"),
-  /** "mock" (dati di prova) | "duffel" */
-  FLIGHT_PROVIDER: z.enum(["mock", "duffel"]).default("mock"),
+  /** "mock" (dati di prova) | "serpapi" (Google Flights via SerpApi) | "duffel" */
+  FLIGHT_PROVIDER: z.enum(["mock", "serpapi", "duffel"]).default("mock"),
   DUFFEL_TOKEN: optionalStr,
+  SERPAPI_KEY: optionalStr,
+  /** andata e ritorno: quante andate completare col ritorno (ognuna = una ricerca SerpApi in più) */
+  SERPAPI_RETURN_OPTIONS: z.coerce.number().int().min(1).max(5).default(3),
   // ── accesso con Entra ID ──
   /** chiave del cookie di sessione: obbligatoria se DEV_AUTH_BYPASS non è attivo */
   APP_SECRET: optionalStr,
@@ -69,8 +72,10 @@ export interface Config {
   nodeEnv: string;
   databaseUrl: string | undefined;
   pgliteDir: string;
-  flightProvider: "mock" | "duffel";
+  flightProvider: "mock" | "serpapi" | "duffel";
   duffelToken: string | undefined;
+  serpApiKey: string | undefined;
+  serpApiReturnOptions: number;
   appSecret: string;
   publicUrl: string | undefined;
   entra: EntraConfig | undefined;
@@ -100,6 +105,7 @@ function isLocalUrl(url: string | undefined): boolean {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const e = Env.parse(env);
   if (e.FLIGHT_PROVIDER === "duffel" && !e.DUFFEL_TOKEN) throw new Error("FLIGHT_PROVIDER=duffel richiede DUFFEL_TOKEN");
+  if (e.FLIGHT_PROVIDER === "serpapi" && !e.SERPAPI_KEY) throw new Error("FLIGHT_PROVIDER=serpapi richiede SERPAPI_KEY (https://serpapi.com/manage-api-key)");
   if (e.NODE_ENV === "production" && !e.DATABASE_URL) throw new Error("in produzione serve DATABASE_URL (PostgreSQL)");
   if (!e.APP_SECRET && !e.DEV_AUTH_BYPASS) throw new Error("APP_SECRET mancante (obbligatorio quando DEV_AUTH_BYPASS non è attivo)");
   if (e.APP_SECRET && e.APP_SECRET.length < 32) throw new Error("APP_SECRET troppo corto: almeno 32 caratteri (openssl rand -base64 48)");
@@ -125,6 +131,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pgliteDir: e.PGLITE_DIR,
     flightProvider: e.FLIGHT_PROVIDER,
     duffelToken: e.DUFFEL_TOKEN,
+    serpApiKey: e.SERPAPI_KEY,
+    serpApiReturnOptions: e.SERPAPI_RETURN_OPTIONS,
     appSecret: e.APP_SECRET ?? "dev-secret-solo-locale-dev-secret-solo-locale",
     publicUrl,
     entra,

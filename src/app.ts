@@ -70,6 +70,7 @@ export async function buildApp({ config, db, provider, identity, logger = false 
   const known: Record<string, ProviderInfo> = {
     mock: { id: "mock", label: "Dati di prova", testData: true },
     duffel: { id: "duffel", label: "Duffel", testData: false },
+    serpapi: { id: "serpapi", label: "Google Flights (SerpApi)", testData: false },
     [provider.info.id]: provider.info,
   };
   const providerLabel = (id: string): ProviderInfo => known[id] ?? { id, label: id, testData: false };
