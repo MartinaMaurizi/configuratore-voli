@@ -38,6 +38,11 @@ const Env = z.object({
   ENTRA_ADMIN_GROUP: optionalStr,
   ENTRA_MANAGER_GROUP: optionalStr,
   ADMIN_USERS: csv,
+  // ── accesso con email e password ──
+  /** attiva il login con email e password (account nella tabella users) */
+  LOCAL_AUTH: flag,
+  /** chiunque può crearsi un account (profilo user); senza, gli account si creano con `npm run user:add` */
+  LOCAL_SIGNUP: flag,
   DEV_AUTH_BYPASS: flag,
   DEV_USER_NAME: z.string().default("Dev"),
   DEV_USER_EMAIL: z.string().default("dev@local"),
@@ -73,6 +78,12 @@ export interface Config {
   adminGroup: string | undefined;
   managerGroup: string | undefined;
   adminUsers: string[];
+  /** login con email e password attivo */
+  localAuth: boolean;
+  /** registrazione libera (solo con localAuth) */
+  localSignup: boolean;
+  /** cookie solo su HTTPS: sempre, tranne in sviluppo su http://localhost */
+  secureCookies: boolean;
   devAuthBypass: boolean;
   /** utente fittizio quando DEV_AUTH_BYPASS=1 (uno diverso per email: si simulano più utenti cambiando DEV_USER_EMAIL) */
   devUser: DevUser | undefined;
@@ -96,9 +107,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     e.ENTRA_TENANT_ID && e.ENTRA_CLIENT_ID && e.ENTRA_CLIENT_SECRET
       ? { tenantId: e.ENTRA_TENANT_ID, clientId: e.ENTRA_CLIENT_ID, clientSecret: e.ENTRA_CLIENT_SECRET }
       : undefined;
-  if (!entra && !e.DEV_AUTH_BYPASS) throw new Error("configurare ENTRA_TENANT_ID, ENTRA_CLIENT_ID ed ENTRA_CLIENT_SECRET, oppure DEV_AUTH_BYPASS=1 in locale");
-  if (e.DEV_AUTH_BYPASS && (entra || e.NODE_ENV === "production" || !isLocalUrl(e.PUBLIC_URL)))
-    throw new Error("DEV_AUTH_BYPASS vale solo in locale: non con Entra ID configurato, né in produzione, né con PUBLIC_URL su un host pubblico");
+  if (e.LOCAL_SIGNUP && !e.LOCAL_AUTH) throw new Error("LOCAL_SIGNUP=1 richiede LOCAL_AUTH=1");
+  if (!entra && !e.LOCAL_AUTH && !e.DEV_AUTH_BYPASS)
+    throw new Error("nessun accesso configurato: ENTRA_TENANT_ID, ENTRA_CLIENT_ID ed ENTRA_CLIENT_SECRET, oppure LOCAL_AUTH=1, oppure DEV_AUTH_BYPASS=1 in locale");
+  if (e.DEV_AUTH_BYPASS && (entra || e.LOCAL_AUTH || e.NODE_ENV === "production" || !isLocalUrl(e.PUBLIC_URL)))
+    throw new Error("DEV_AUTH_BYPASS vale solo in locale: non con Entra ID o LOCAL_AUTH, né in produzione, né con PUBLIC_URL su un host pubblico");
+  const publicUrl = e.PUBLIC_URL?.replace(/\/+$/, "");
+  // su http://localhost Safari non conserva i cookie Secure: in sviluppo locale senza HTTPS si rinuncia al flag
+  const plainLocal = !!publicUrl && publicUrl.startsWith("http://") && isLocalUrl(publicUrl) && e.NODE_ENV !== "production";
   const email = e.DEV_USER_EMAIL;
   const devRole: Role = e.DEV_USER_ROLE ?? (e.ADMIN_USERS.includes(email.toLowerCase()) ? "admin" : "user");
   return {
@@ -110,12 +126,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     flightProvider: e.FLIGHT_PROVIDER,
     duffelToken: e.DUFFEL_TOKEN,
     appSecret: e.APP_SECRET ?? "dev-secret-solo-locale-dev-secret-solo-locale",
-    publicUrl: e.PUBLIC_URL?.replace(/\/+$/, ""),
+    publicUrl,
     entra,
     requiredGroup: e.ENTRA_REQUIRED_GROUP,
     adminGroup: e.ENTRA_ADMIN_GROUP,
     managerGroup: e.ENTRA_MANAGER_GROUP,
     adminUsers: e.ADMIN_USERS,
+    localAuth: e.LOCAL_AUTH,
+    localSignup: e.LOCAL_SIGNUP,
+    secureCookies: !e.DEV_AUTH_BYPASS && !plainLocal,
     devAuthBypass: e.DEV_AUTH_BYPASS,
     devUser: e.DEV_AUTH_BYPASS ? { subject: `dev:${email}`, email, name: e.DEV_USER_NAME, role: devRole } : undefined,
   };

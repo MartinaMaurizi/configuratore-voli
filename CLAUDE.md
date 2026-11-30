@@ -9,6 +9,7 @@ Ricerca e confronto voli; progetto dimostrativo personale. Dettagli in `README.m
   `src/flights/providers/` + una riga in `providers/index.ts`; servizio, DB e pagine non cambiano.
 - Le offerte si salvano normalizzate e classificate (`offers.data`): lo storico non si ricalcola.
 - Dati di prova: compagnie inventate e scritta «Dati di prova» visibile.
+- Password: solo hash scrypt (`src/auth/password.ts`), mai in chiaro né nei log; chi si registra da solo è sempre user.
 - Accesso (`src/auth/`): ogni API chiama `requireActor`, ogni pagina `pageActor`. User = proprie ricerche,
   manager/admin = tutte (`seesAll`); una ricerca altrui risponde 404. `DEV_AUTH_BYPASS` solo in locale.
 - Segreti (token del fornitore, `APP_SECRET`, `ENTRA_CLIENT_SECRET`) solo in `.env`: mai in git, log o risposte.
@@ -19,7 +20,8 @@ Ricerca e confronto voli; progetto dimostrativo personale. Dettagli in `README.m
 ## Comandi
 
 ```bash
-DEV_AUTH_BYPASS=1 npm run dev
+npm run dev                  # legge .env (LOCAL_AUTH=1 per email e password)
+npm run user:add -- --email a@example.com --name "A" --role admin
 npm test
 npm run typecheck
 docker compose up -d --build

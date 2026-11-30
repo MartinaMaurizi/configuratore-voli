@@ -10,7 +10,9 @@ const app = await buildApp({ config, db: handle.db, provider, logger: true });
 
 app.log.info(
   `database: ${handle.kind}${handle.kind === "pglite" ? ` (${config.pgliteDir}, solo sviluppo)` : ""} · fornitore: ${provider.info.label} · accesso: ${
-    config.devAuthBypass ? `DEV_AUTH_BYPASS (${config.devUser!.email}, ${config.devUser!.role})` : "Entra ID"
+    config.devAuthBypass
+      ? `DEV_AUTH_BYPASS (${config.devUser!.email}, ${config.devUser!.role})`
+      : [config.entra && "Entra ID", config.localAuth && `email e password${config.localSignup ? " (registrazione aperta)" : ""}`].filter(Boolean).join(" + ")
   }`,
 );
 

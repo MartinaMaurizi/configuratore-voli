@@ -1,7 +1,7 @@
 # Configuratore voli
 
 Applicazione web per **cercare e confrontare voli**: backend TypeScript (Fastify), database PostgreSQL (Drizzle ORM),
-frontend senza framework, accesso con **Microsoft Entra ID**. Progetto dimostrativo.
+frontend senza framework, accesso con **email e password** o **Microsoft Entra ID**. Progetto dimostrativo.
 
 ## Cosa fa
 
@@ -12,7 +12,8 @@ frontend senza framework, accesso con **Microsoft Entra ID**. Progetto dimostrat
 - **Confronto**: fino a 4 voli affiancati, con il valore migliore evidenziato riga per riga.
 - **Storico**: ogni ricerca (anche fallita) è salvata con le sue offerte e si riapre con `/?s=<id>`; per una tratta,
   l'andamento del prezzo minimo.
-- **Accesso**: login Entra ID; un *user* vede le proprie ricerche, *manager* e *admin* quelle di tutti.
+- **Accesso**: email e password (password salvate come hash scrypt) e/o Microsoft Entra ID; un *user* vede le
+  proprie ricerche, *manager* e *admin* quelle di tutti.
 
 «Migliore» = indice 60% prezzo, 30% durata, 10% scali, normalizzati sulle offerte della stessa ricerca
 (`src/flights/compare.ts`); si calcola sul server e si salva con la ricerca.
@@ -35,10 +36,15 @@ Serve Node.js ≥ 22.
 
 ```bash
 npm install
-DEV_AUTH_BYPASS=1 npm run dev                         # http://localhost:8090 — utente di sviluppo, dati di prova
-DEV_AUTH_BYPASS=1 DEV_USER_ROLE=manager npm run dev   # per vedere le ricerche di tutti
-npm test                                              # 37 test
+cp .env.example .env          # poi in .env: APP_SECRET=<openssl rand -base64 48>
+npm run user:add -- --email admin@example.com --name "Admin" --role admin   # chiede la password (non si vede)
+npm run dev                   # http://localhost:8090 → pagina di accesso
+npm test                      # 56 test
 ```
+
+`npm run dev` e `npm run user:add` leggono da soli il file `.env`. Con `LOCAL_SIGNUP=1` ci si può anche registrare
+dalla pagina di accesso («Creane uno»). Per provare senza login: `DEV_AUTH_BYPASS=1 npm run dev` (togliendo
+`LOCAL_AUTH` dal `.env`), con `DEV_USER_ROLE=manager` per vedere le ricerche di tutti.
 
 Senza `DATABASE_URL` l'app usa **PGlite** (PostgreSQL compilato in WebAssembly) nella cartella `./.data`: stesso SQL e
 stesse migrazioni di PostgreSQL, senza Docker. I test usano PGlite in memoria.
@@ -49,6 +55,22 @@ Con Docker (PostgreSQL 16):
 cp .env.example .env        # APP_SECRET ed ENTRA_* (in Docker l'app gira in modalità produzione: serve Entra)
 docker compose up -d --build
 ```
+
+## Accesso con email e password
+
+- Gli account stanno nella tabella `users` (subject `local:<email>`). La password non è mai salvata: si salva l'hash
+  **scrypt** (`node:crypto`, N = 2^15, r = 8, p = 1, sale casuale di 16 byte) nel formato
+  `scrypt$N$r$p$<sale>$<hash>`, e la verifica usa un confronto a tempo costante.
+- Stesso messaggio per email inesistente e password sbagliata; anche senza account si calcola un hash, così il tempo
+  di risposta non rivela quali email sono registrate.
+- Dopo 5 tentativi falliti per la stessa email dallo stesso IP (o 30 dallo stesso IP) l'accesso si blocca per
+  15 minuti (`429` con `Retry-After`).
+- Le richieste di accesso e registrazione devono essere JSON e venire dalla stessa origine (niente form da altri siti).
+- Chi si registra da solo è sempre **user**: l'email non è verificata, quindi `ADMIN_USERS` non vale per questi account.
+  Manager e admin si creano con `npm run user:add -- --role manager|admin`, che con un'email esistente aggiorna nome,
+  ruolo e password. Il ruolo di un account locale vale dal database: cambia al login successivo o entro un minuto.
+- Con PGlite il database regge un solo processo: `user:add` si rifiuta di partire se il server è acceso.
+- Accessi riusciti, falliti e registrazioni finiscono in `audit_events`.
 
 ## Accesso con Entra ID
 
@@ -82,11 +104,14 @@ con un `PUBLIC_URL` pubblico.
 ```
 src/
   server.ts, app.ts, config.ts    avvio, rotte delle pagine e delle API, variabili d'ambiente
-  auth/                           entra.ts (OIDC), profile.ts (profilo dai claim), session.ts (cookie e rotte), users.ts
+  auth/                           session.ts (cookie e rotte), password.ts (hash e tentativi), users.ts,
+                                  entra.ts (OIDC), profile.ts (profilo dai claim Entra)
+scripts/user-add.ts               crea o aggiorna un account con email e password
   db/                             schema.ts (users, audit_events, searches, offers), client.ts (PostgreSQL o PGlite)
   flights/                        types.ts, providers/ (mock, duffel), compare.ts, service.ts, airports.ts
 public/
   index.html, storico.html        pagine
+  accedi.html, accedi.js          pagina di accesso e registrazione
   search.js, storico.js           logica delle pagine
   fields.js                       calendario, campo aeroporto, contatori
   ui/ui.js, ui/app.css            kit dell'interfaccia: finestre, menu a tendina, suggerimenti; tema chiaro e scuro
@@ -101,7 +126,9 @@ tastiera. La Content Security Policy ammette solo script e stili dai file dell'a
 
 | Metodo | Percorso | |
 |---|---|---|
-| GET | `/auth/login`, `/auth/callback`, `/auth/logout` | accesso |
+| GET | `/auth/login`, `/auth/logout` | pagina di accesso, uscita |
+| POST | `/auth/password/login`, `/auth/password/register` | email e password |
+| GET | `/auth/entra`, `/auth/callback` | accesso con Microsoft |
 | GET | `/api/me` | utente collegato |
 | GET | `/api/provider` | fornitore attivo |
 | GET | `/api/airports?q=roma` | suggerimenti aeroporti |

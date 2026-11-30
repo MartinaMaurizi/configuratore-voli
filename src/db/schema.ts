@@ -11,6 +11,8 @@ export const users = pgTable(
     email: varchar("email", { length: 200 }).notNull(),
     name: varchar("name", { length: 200 }).notNull(),
     role: varchar("role", { length: 20 }).notNull(),
+    /** solo per gli account con email e password (subject `local:<email>`); hash scrypt, mai la password */
+    passwordHash: text("password_hash"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -78,7 +78,7 @@ button:hover:not([disabled]), .btn:hover { border-color: var(--accent); }
 button[disabled] { opacity: .5; cursor: default; }
 
 /* ── campi ── */
-input[type=text], input:not([type]), textarea {
+input[type=text], input[type=email], input[type=password], input:not([type]), textarea {
   appearance: none; font: inherit; font-weight: 500; color: var(--ink); background: var(--field);
   border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px 12px; width: 100%;
 }
@@ -289,3 +289,18 @@ body:has(.compare-bar:not([hidden])) .page { padding-bottom: 120px; }
 .bar { height: 8px; border-radius: 4px; background: var(--accent); min-width: 4px; }
 .bar.low { background: var(--ok); }
 .trend td.barcell { width: 40%; }
+
+/* pagina di accesso */
+.auth-page { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+.auth-card { width: min(400px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 28px 28px 24px; display: grid; gap: 16px; }
+.auth-card h1 { font-size: 22px; }
+.auth-card form { display: grid; gap: 14px; }
+.auth-card .field-err { margin: 0; }
+.auth-card .switch { margin: 0; text-align: center; font-size: 14px; color: var(--ink-2); }
+.pw { display: flex; gap: 6px; }
+.pw input { flex: 1; }
+.wide { width: 100%; justify-content: center; padding: 11px 15px; }
+.btn.microsoft { justify-content: center; gap: 10px; padding: 11px 15px; font-weight: 600; }
+.btn.microsoft svg { width: 18px; height: 18px; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--ink-3); font-size: 12.5px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }

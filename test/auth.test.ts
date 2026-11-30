@@ -104,12 +104,18 @@ describe("login e visibilità delle ricerche", () => {
     return c ? `voli_session=${encodeURIComponent(c.value)}` : "";
   };
   async function login(code: string, next = "/storico") {
-    const start = await app.inject(`/auth/login?next=${encodeURIComponent(next)}`);
+    const start = await app.inject(`/auth/entra?next=${encodeURIComponent(next)}`);
     expect(start.statusCode).toBe(302);
     const state = new URL(start.headers.location as string).searchParams.get("state");
     const back = await app.inject({ url: `/auth/callback?code=${code}&state=${state}`, headers: { cookie: cookieOf(start) } });
     return { cookie: cookieOf(back), res: back };
   }
+
+  it("con solo Entra, /auth/login porta subito a Microsoft", async () => {
+    const r = await app.inject("/auth/login?next=%2Fstorico");
+    expect(r.headers.location).toBe("/auth/entra?next=%2Fstorico");
+    expect((await app.inject({ method: "POST", url: "/auth/password/login", payload: {} })).statusCode).toBe(404);
+  });
 
   it("senza sessione: pagine al login, API 401; salute e file statici liberi", async () => {
     const page = await app.inject("/storico");
@@ -135,7 +141,7 @@ describe("login e visibilità delle ricerche", () => {
 
   it("callback senza login avviato o con codice non valido: 400", async () => {
     expect((await app.inject("/auth/callback?code=anna&state=x")).statusCode).toBe(400);
-    const start = await app.inject("/auth/login");
+    const start = await app.inject("/auth/entra");
     const state = new URL(start.headers.location as string).searchParams.get("state");
     const bad = await app.inject({ url: `/auth/callback?code=nessuno&state=${state}`, headers: { cookie: cookieOf(start) } });
     expect(bad.statusCode).toBe(400);

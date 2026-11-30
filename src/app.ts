@@ -44,7 +44,10 @@ export async function buildApp({ config, db, provider, identity, logger = false 
   });
 
   app.setErrorHandler((err, _req, reply) => {
-    if (err instanceof HttpError) return reply.code(err.status).send({ detail: err.message });
+    if (err instanceof HttpError) {
+      if (typeof err.extra.retryAfter === "number") reply.header("Retry-After", String(err.extra.retryAfter));
+      return reply.code(err.status).send({ detail: err.message, ...err.extra });
+    }
     if (err instanceof z.ZodError) return reply.code(400).send(badRequest(err));
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) app.log.error(err);
