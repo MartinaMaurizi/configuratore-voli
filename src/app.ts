@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
+import { hostname } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
+import { sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import { entraProvider, type IdentityProvider } from "./auth/entra.js";
@@ -11,6 +13,9 @@ import type { Db } from "./db/client.js";
 import { suggestAirports } from "./flights/airports.js";
 import { getSearch, listSearches, priceHistory, runSearch } from "./flights/service.js";
 import { CABINS, ProviderError, SearchRequest, type FlightProvider, type ProviderInfo } from "./flights/types.js";
+
+/** Nome della copia: in Docker è l'id del container, diverso per ogni replica. */
+const INSTANCE = process.env.INSTANCE_NAME || `${hostname()}:${process.pid}`;
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -32,12 +37,13 @@ export interface AppDeps {
 }
 
 export async function buildApp({ config, db, provider, identity, logger = false }: AppDeps): Promise<FastifyInstance> {
-  // dietro un proxy HTTPS: X-Forwarded-* per l'URL pubblico e il cookie Secure
-  const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy: true });
+  // X-Forwarded-* (IP del client, protocollo) solo se c'è davvero un proxy davanti: TRUST_PROXY=1
+  const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy: config.trustProxy });
 
   // Intestazioni di sicurezza: tutto dal nostro dominio, niente script in linea, niente incorniciamento.
   app.addHook("onSend", async (_req, reply) => {
     reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Instance", INSTANCE);
     reply.header("Referrer-Policy", "same-origin");
     reply.header("X-Frame-Options", "DENY");
     reply.header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'");
@@ -76,7 +82,16 @@ export async function buildApp({ config, db, provider, identity, logger = false 
   const providerLabel = (id: string): ProviderInfo => known[id] ?? { id, label: id, testData: false };
 
   // senza login solo il controllo di salute (per Docker)
-  app.get("/api/health", async () => ({ ok: true }));
+  // controllo di salute per Docker e per il bilanciatore: risponde 503 se il database non risponde;
+  // `instance` dice quale copia dell'app ha risposto (si vede il bilanciamento)
+  app.get("/api/health", async (_req, reply) => {
+    try {
+      await db.execute(sql`select 1`);
+      return { ok: true, instance: INSTANCE };
+    } catch {
+      return reply.code(503).send({ ok: false, instance: INSTANCE, detail: "database non raggiungibile" });
+    }
+  });
 
   app.get("/api/provider", async (req) => {
     actorOf(req);

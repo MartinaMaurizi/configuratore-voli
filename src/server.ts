@@ -4,7 +4,7 @@ import { openDb } from "./db/client.js";
 import { providerFromConfig } from "./flights/providers/index.js";
 
 const config = loadConfig();
-const handle = await openDb({ databaseUrl: config.databaseUrl, pgliteDir: config.pgliteDir });
+const handle = await openDb({ databaseUrl: config.databaseUrl, pgliteDir: config.pgliteDir, migrate: config.migrateOnStart });
 const provider = providerFromConfig(config);
 const app = await buildApp({ config, db: handle.db, provider, logger: true });
 

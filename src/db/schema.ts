@@ -32,6 +32,21 @@ export const auditEvents = pgTable(
   (t) => [index("audit_at_idx").on(t.at)],
 );
 
+/**
+ * Tentativi di accesso falliti, per il limite ai tentativi. Nel database (non in memoria) perché valga per tutte le
+ * copie dell'app dietro il bilanciatore. Le righe più vecchie della finestra si cancellano da sole.
+ */
+export const loginFailures = pgTable(
+  "login_failures",
+  {
+    id: serial("id").primaryKey(),
+    /** "a|<ip>|<email>" (una persona) oppure "i|<ip>" (molte email dallo stesso IP) */
+    key: varchar("key", { length: 300 }).notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("login_failures_key_at_idx").on(t.key, t.at)],
+);
+
 /** Una ricerca eseguita (anche fallita): i parametri, chi l'ha servita, l'esito in sintesi. */
 export const searches = pgTable(
   "searches",

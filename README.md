@@ -49,7 +49,7 @@ npm install
 cp .env.example .env          # poi in .env: APP_SECRET=<openssl rand -base64 48>
 npm run user:add -- --email admin@example.com --name "Admin" --role admin   # chiede la password (non si vede)
 npm run dev                   # http://localhost:8090 → pagina di accesso
-npm test                      # 69 test
+npm test                      # 74 test
 ```
 
 `npm run dev` e `npm run user:add` leggono da soli il file `.env`. Con `LOCAL_SIGNUP=1` ci si può anche registrare
@@ -59,12 +59,51 @@ dalla pagina di accesso («Creane uno»). Per provare senza login: `DEV_AUTH_BYP
 Senza `DATABASE_URL` l'app usa **PGlite** (PostgreSQL compilato in WebAssembly) nella cartella `./.data`: stesso SQL e
 stesse migrazioni di PostgreSQL, senza Docker. I test usano PGlite in memoria.
 
-Con Docker (PostgreSQL 16):
+Con Docker: PostgreSQL 16, **2 copie dell'app** e un bilanciatore (vedi «Più copie dell'app»):
 
 ```bash
-cp .env.example .env        # APP_SECRET ed ENTRA_* (in Docker l'app gira in modalità produzione: serve Entra)
-docker compose up -d --build
+cp .env.example .env          # APP_SECRET e LOCAL_AUTH=1 (o Entra)
+docker compose up -d --build  # http://localhost:8090
+DATABASE_URL=postgresql://voli:voli@localhost:55433/voli npm run user:add -- --email admin@example.com --name Admin --role admin
 ```
+
+## Più copie dell'app (alta affidabilità)
+
+`docker compose` avvia **2 copie** dell'app (`APP_REPLICAS` per cambiarle) dietro **Caddy**, che distribuisce le
+richieste a turno, riprova su un'altra copia se una non risponde e la esclude per 30 secondi. Se una copia si
+ferma, il sito resta in piedi; quando riparte, torna in giro entro circa 30 secondi.
+
+Provato con Docker: spegnendo una copia sotto richieste continue, nessuna risposta d'errore; una sessione aperta su una
+copia vale sull'altra; 5 password sbagliate distribuite sulle due copie bloccano l'account; due migrazioni lanciate
+insieme su un database vuoto finiscono entrambe senza errori, con le migrazioni registrate una volta sola.
+
+Perché funzioni con più copie, nessuna tiene in memoria qualcosa che conti:
+
+| Cosa | Dove sta | Perché |
+|---|---|---|
+| Sessione | cookie cifrato con `APP_SECRET` (uguale per tutte) | qualunque copia riconosce l'utente: niente sessioni "appiccicose" |
+| Limite ai tentativi | tabella `login_failures` | i 5 tentativi valgono in totale, non 5 per copia |
+| Ricerche, utenti, audit | PostgreSQL | dati condivisi |
+| Migrazioni | servizio `migrate` (una volta, prima delle copie) + advisory lock | due copie non modificano le tabelle insieme |
+
+Le copie si fidano di `X-Forwarded-For` (l'IP vero del client, che serve al limite ai tentativi) solo con
+`TRUST_PROXY=1`, impostato in docker compose: lì sono raggiungibili solo da Caddy, che sostituisce l'intestazione
+mandata dal client. Senza un proxy davanti va lasciato spento, altrimenti un client potrebbe inventarsi un IP nuovo a
+ogni tentativo.
+
+Resta in memoria solo una cache dell'utente di un minuto (un cambio di ruolo arriva a tutte le copie entro un minuto).
+`GET /api/health` controlla anche il database e dice quale copia ha risposto (`instance`, anche nell'intestazione
+`X-Instance`): chiamandolo più volte si vede il bilanciamento.
+
+```bash
+for i in 1 2 3 4; do curl -s localhost:8090/api/health; echo; done   # instance alterna fra le copie
+docker stop configuratore-voli-app-1      # spegne una copia: il sito resta su, risponde solo l'altra
+docker start configuratore-voli-app-1     # la riaccende: Caddy la rimette in giro
+APP_REPLICAS=3 docker compose up -d       # tre copie
+```
+
+Non coperto qui: PostgreSQL resta un'istanza sola (in produzione: un servizio gestito con failover, es. Azure
+Database for PostgreSQL o AWS RDS Multi-AZ) e il bilanciatore è uno solo.
 
 ## Accesso con email e password
 
@@ -74,7 +113,7 @@ docker compose up -d --build
 - Stesso messaggio per email inesistente e password sbagliata; anche senza account si calcola un hash, così il tempo
   di risposta non rivela quali email sono registrate.
 - Dopo 5 tentativi falliti per la stessa email dallo stesso IP (o 30 dallo stesso IP) l'accesso si blocca per
-  15 minuti (`429` con `Retry-After`).
+  15 minuti (`429` con `Retry-After`). I tentativi stanno nel database, quindi valgono per tutte le copie dell'app.
 - Le richieste di accesso e registrazione devono essere JSON e venire dalla stessa origine (niente form da altri siti).
 - Chi si registra da solo è sempre **user**: l'email non è verificata, quindi `ADMIN_USERS` non vale per questi account.
   Manager e admin si creano con `npm run user:add -- --role manager|admin`, che con un'email esistente aggiorna nome,
@@ -118,7 +157,7 @@ con un `PUBLIC_URL` pubblico.
 ```
 src/
   server.ts, app.ts, config.ts    avvio, rotte delle pagine e delle API, variabili d'ambiente
-  auth/                           session.ts (cookie e rotte), password.ts (hash e tentativi), users.ts,
+  auth/                           session.ts (cookie e rotte), password.ts (hash), attempts.ts (tentativi), users.ts,
                                   entra.ts (OIDC), profile.ts (profilo dai claim Entra)
 scripts/user-add.ts               crea o aggiorna un account con email e password
   db/                             schema.ts (users, audit_events, searches, offers), client.ts (PostgreSQL o PGlite)
@@ -129,7 +168,8 @@ public/
   search.js, storico.js           logica delle pagine
   fields.js                       calendario, campo aeroporto, contatori
   ui/ui.js, ui/app.css            kit dell'interfaccia: finestre, menu a tendina, suggerimenti; tema chiaro e scuro
-drizzle/                          migrazioni SQL (npm run db:generate dopo aver cambiato lo schema)
+drizzle/                          migrazioni SQL (npm run db:generate dopo aver cambiato lo schema; npm run db:migrate)
+deploy/Caddyfile                  bilanciatore davanti alle copie dell'app
 test/                             vitest
 ```
 

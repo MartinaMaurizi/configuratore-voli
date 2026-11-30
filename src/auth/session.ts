@@ -23,7 +23,8 @@ import { z } from "zod";
 import type { Config } from "../config.js";
 import type { Db } from "../db/client.js";
 import type { IdentityProvider, PendingLogin } from "./entra.js";
-import { attemptLimiter, decoyHash, hashPassword, passwordProblem, PASSWORD_MAX, verifyPassword } from "./password.js";
+import { attemptLimiter } from "./attempts.js";
+import { decoyHash, hashPassword, passwordProblem, PASSWORD_MAX, verifyPassword } from "./password.js";
 import { LoginRefused, localPath, profileFrom, type Profile } from "./profile.js";
 import { actorLookup, audit, createLocalAccount, findLocalAccount, normalizeEmail, seesAll, type Actor } from "./users.js";
 
@@ -66,8 +67,8 @@ export function pageActor(req: FastifyRequest, reply: FastifyReply): Actor | nul
 /** Indirizzo pubblico dell'app, da cui Entra deve tornare: PUBLIC_URL, oppure quello che vede il proxy. */
 function baseUrl(req: FastifyRequest, config: Config): string {
   if (config.publicUrl) return config.publicUrl;
-  const forwarded = String(req.headers["x-forwarded-proto"] ?? "").split(",")[0]?.trim();
-  return `${forwarded || req.protocol}://${req.host}`;
+  // req.protocol considera X-Forwarded-Proto solo con TRUST_PROXY=1
+  return `${req.protocol}://${req.host}`;
 }
 
 /**
@@ -104,7 +105,7 @@ function fieldErrors(err: z.ZodError) {
 
 export async function setupAuth(app: FastifyInstance, opts: { config: Config; db: Db; identity: IdentityProvider | undefined }) {
   const { config, db, identity } = opts;
-  const limiter = attemptLimiter();
+  const limiter = attemptLimiter(db);
   const loginPage = readFileSync(path.join(PUBLIC_DIR, "accedi.html"), "utf8");
 
   await app.register(secureSession, {
@@ -187,18 +188,18 @@ export async function setupAuth(app: FastifyInstance, opts: { config: Config; db
     if (!body.success) throw fieldErrors(body.error);
     const email = normalizeEmail(body.data.email);
 
-    const wait = limiter.blockedFor(req.ip, email);
+    const wait = await limiter.blockedFor(req.ip, email);
     if (wait) throw new HttpError(429, `Troppi tentativi non riusciti: riprova tra ${Math.ceil(wait / 60)} minuti.`, { retryAfter: wait });
 
     const account = await findLocalAccount(db, email);
     // con o senza account si verifica sempre un hash: il tempo di risposta non dice se l'email esiste
     const ok = await verifyPassword(body.data.password, account?.passwordHash ?? (await decoyHash()));
     if (!account || !account.passwordHash || !ok) {
-      limiter.fail(req.ip, email);
+      await limiter.fail(req.ip, email);
       await audit(db, account?.id ?? null, "login.password.failed", { email });
       throw new HttpError(401, "Email o password non corrette.");
     }
-    limiter.succeed(req.ip, email);
+    await limiter.succeed(req.ip, email);
     await signIn(req, { subject: account.subject, email: account.email, name: account.name, role: account.role }, "login.password");
     return { redirect: localPath(body.data.next) ?? "/" };
   });

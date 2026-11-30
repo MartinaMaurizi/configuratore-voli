@@ -1,5 +1,5 @@
 /**
- * Password: hash con scrypt (node:crypto, nessuna dipendenza) e limite ai tentativi falliti.
+ * Password: hash con scrypt (node:crypto, nessuna dipendenza). Il limite ai tentativi è in attempts.ts.
  *
  * Formato salvato: `scrypt$N$r$p$<sale base64>$<hash base64>` — i parametri stanno nel valore, quindi si possono
  * alzare in futuro senza invalidare le password già salvate.
@@ -44,43 +44,4 @@ export function passwordProblem(password: string, email: string): string | null 
   if (password.length > PASSWORD_MAX) return `La password può avere al massimo ${PASSWORD_MAX} caratteri.`;
   if (password.trim().toLowerCase() === email.trim().toLowerCase()) return "La password non può essere uguale all'email.";
   return null;
-}
-
-/**
- * Limite ai tentativi falliti, in memoria: per coppia IP+email (indovinare la password di una persona) e per solo IP
- * (provare molte email). Un accesso riuscito azzera il conteggio della coppia. In memoria basta per una sola istanza.
- */
-export function attemptLimiter(opts: { perAccount?: number; perIp?: number; windowMs?: number; now?: () => number } = {}) {
-  const perAccount = opts.perAccount ?? 5;
-  const perIp = opts.perIp ?? 30;
-  const windowMs = opts.windowMs ?? 15 * 60_000;
-  const now = opts.now ?? Date.now;
-  const failures = new Map<string, number[]>();
-
-  const recent = (key: string) => {
-    const list = (failures.get(key) ?? []).filter((t) => t > now() - windowMs);
-    if (list.length) failures.set(key, list);
-    else failures.delete(key);
-    return list;
-  };
-
-  return {
-    /** Secondi di attesa se bloccato, altrimenti 0. */
-    blockedFor(ip: string, email: string): number {
-      const lists = [
-        { list: recent(`a|${ip}|${email}`), max: perAccount },
-        { list: recent(`i|${ip}`), max: perIp },
-      ];
-      const blocked = lists.filter((x) => x.list.length >= x.max);
-      if (!blocked.length) return 0;
-      const until = Math.max(...blocked.map((x) => x.list[x.list.length - x.max]! + windowMs));
-      return Math.max(1, Math.ceil((until - now()) / 1000));
-    },
-    fail(ip: string, email: string) {
-      for (const key of [`a|${ip}|${email}`, `i|${ip}`]) failures.set(key, [...recent(key), now()]);
-    },
-    succeed(ip: string, email: string) {
-      failures.delete(`a|${ip}|${email}`);
-    },
-  };
 }

@@ -18,11 +18,18 @@ const csv = z
 
 const Env = z.object({
   PORT: z.coerce.number().int().default(8090),
+  /**
+   * fidarsi di X-Forwarded-For/-Proto: solo dietro un proxy che li riscrive (Caddy in docker compose) e quando l'app non
+   * è raggiungibile direttamente; altrimenti un client potrebbe inventarsi l'IP e aggirare il limite ai tentativi
+   */
+  TRUST_PROXY: z.string().optional().transform((v) => v === "1" || v?.toLowerCase() === "true"),
   HOST: z.string().default("127.0.0.1"),
   NODE_ENV: z.string().default("development"),
   /** PostgreSQL (docker compose). Senza: PGlite in PGLITE_DIR, solo per sviluppo. */
   DATABASE_URL: optionalStr,
   PGLITE_DIR: z.string().default("./.data/pglite"),
+  /** applica le migrazioni all'avvio (default sì); con più copie: 0, e `npm run db:migrate` come passo separato */
+  MIGRATE_ON_START: z.string().optional().transform((v) => v !== "0" && v?.toLowerCase() !== "false"),
   /** "mock" (dati di prova) | "serpapi" (Google Flights via SerpApi) | "duffel" */
   FLIGHT_PROVIDER: z.enum(["mock", "serpapi", "duffel"]).default("mock"),
   DUFFEL_TOKEN: optionalStr,
@@ -68,10 +75,12 @@ export interface DevUser {
 
 export interface Config {
   port: number;
+  trustProxy: boolean;
   host: string;
   nodeEnv: string;
   databaseUrl: string | undefined;
   pgliteDir: string;
+  migrateOnStart: boolean;
   flightProvider: "mock" | "serpapi" | "duffel";
   duffelToken: string | undefined;
   serpApiKey: string | undefined;
@@ -119,16 +128,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.DEV_AUTH_BYPASS && (entra || e.LOCAL_AUTH || e.NODE_ENV === "production" || !isLocalUrl(e.PUBLIC_URL)))
     throw new Error("DEV_AUTH_BYPASS vale solo in locale: non con Entra ID o LOCAL_AUTH, né in produzione, né con PUBLIC_URL su un host pubblico");
   const publicUrl = e.PUBLIC_URL?.replace(/\/+$/, "");
-  // su http://localhost Safari non conserva i cookie Secure: in sviluppo locale senza HTTPS si rinuncia al flag
-  const plainLocal = !!publicUrl && publicUrl.startsWith("http://") && isLocalUrl(publicUrl) && e.NODE_ENV !== "production";
+  // su http://localhost Safari non conserva i cookie Secure: se l'app è raggiungibile solo in locale senza HTTPS
+  // (anche docker compose sul proprio Mac) si rinuncia al flag; con un indirizzo vero il cookie è sempre Secure
+  const plainLocal = !!publicUrl && publicUrl.startsWith("http://") && isLocalUrl(publicUrl);
   const email = e.DEV_USER_EMAIL;
   const devRole: Role = e.DEV_USER_ROLE ?? (e.ADMIN_USERS.includes(email.toLowerCase()) ? "admin" : "user");
   return {
     port: e.PORT,
+    trustProxy: e.TRUST_PROXY,
     host: e.HOST,
     nodeEnv: e.NODE_ENV,
     databaseUrl: e.DATABASE_URL,
     pgliteDir: e.PGLITE_DIR,
+    migrateOnStart: e.MIGRATE_ON_START,
     flightProvider: e.FLIGHT_PROVIDER,
     duffelToken: e.DUFFEL_TOKEN,
     serpApiKey: e.SERPAPI_KEY,
