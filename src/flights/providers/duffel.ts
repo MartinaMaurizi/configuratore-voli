@@ -133,8 +133,9 @@ export function createDuffelProvider(opts: DuffelOptions): FlightProvider {
           signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
       } catch (e) {
-        const aborted = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-        throw new ProviderError(aborted ? "Il fornitore voli non ha risposto in tempo: riprova." : "Fornitore voli non raggiungibile.", 504);
+        if (signal?.aborted) throw new ProviderError("Ricerca annullata.", 499);
+        const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+        throw new ProviderError(timedOut ? "Il fornitore voli non ha risposto in tempo: riprova." : "Fornitore voli non raggiungibile.", 504);
       }
       const body = (await res.json().catch(() => null)) as { data?: { offers?: DOffer[] }; errors?: { message?: string }[] } | null;
       if (!res.ok) {

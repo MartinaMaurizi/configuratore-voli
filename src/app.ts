@@ -95,7 +95,9 @@ export async function buildApp({ config, db, provider, identity, logger = false 
     if (!parsed.success) return reply.code(400).send(badRequest(parsed.error));
     // se chi ha chiesto chiude la pagina, la chiamata al fornitore si interrompe
     const ctl = new AbortController();
-    req.raw.on("close", () => { if (!reply.sent) ctl.abort(); });
+    // "close" della risposta: scatta a risposta inviata o se il browser si scollega prima. (Quello della richiesta
+    // no: in Node scatta appena il corpo è stato letto, e annullerebbe subito ogni ricerca.)
+    reply.raw.on("close", () => { if (!reply.raw.writableFinished) ctl.abort(); });
     try {
       const result = await runSearch(db, actor, provider, parsed.data, ctl.signal);
       return reply.code(201).send(result);

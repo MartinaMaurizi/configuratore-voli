@@ -129,8 +129,9 @@ export function createSerpApiProvider(opts: SerpApiOptions): FlightProvider {
     try {
       res = await doFetch(`${base}?${qs}`, { headers: { Accept: "application/json" }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     } catch (e) {
-      const aborted = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-      throw new ProviderError(aborted ? "Google Flights non ha risposto in tempo: riprova." : "Servizio voli non raggiungibile.", 504);
+      if (signal?.aborted) throw new ProviderError("Ricerca annullata.", 499);
+      const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      throw new ProviderError(timedOut ? "Google Flights non ha risposto in tempo: riprova." : "Servizio voli non raggiungibile.", 504);
     }
     const body = (await res.json().catch(() => null)) as GResponse | null;
     const message = body?.error ?? "";
