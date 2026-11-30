@@ -5,10 +5,10 @@
  *  - Entra ID: subject = `oid` del tenant; nome, email e ruolo arrivano dal token e si aggiornano a ogni accesso;
  *  - email e password: subject = `local:<email>`; il database è la fonte del ruolo (lo cambia `npm run user:add`).
  */
-import { eq } from "drizzle-orm";
+import { and, count, eq, inArray, like, notInArray } from "drizzle-orm";
 import type { Role } from "../config.js";
 import type { Db } from "../db/client.js";
-import { auditEvents, users } from "../db/schema.js";
+import { auditEvents, searches, users } from "../db/schema.js";
 import type { Profile } from "./profile.js";
 
 /** L'utente che sta facendo la richiesta. */
@@ -107,4 +107,60 @@ export async function upsertLocalAccount(db: Db, a: { email: string; name: strin
 
 export async function audit(db: Db, userId: number | null, action: string, detail: Record<string, unknown> = {}): Promise<void> {
   await db.insert(auditEvents).values({ userId, action, detail });
+}
+
+export interface RemovalPlan {
+  /** account locali trovati, con quante ricerche hanno fatto */
+  found: { id: number; email: string; name: string; role: Role; searches: number }[];
+  /** email chieste ma senza un account con email e password */
+  missing: string[];
+  /** true se dopo l'eliminazione non resterebbe nessun admin locale */
+  removesLastAdmin: boolean;
+}
+
+/** Cosa eliminerebbe `removeLocalAccounts`, senza toccare nulla. */
+export async function planRemoval(db: Db, emails: string[]): Promise<RemovalPlan> {
+  const subjects = [...new Set(emails.map(localSubject))];
+  const rows = subjects.length
+    ? await db.select({ id: users.id, email: users.email, name: users.name, role: users.role, subject: users.subject }).from(users).where(inArray(users.subject, subjects))
+    : [];
+  const found = await Promise.all(
+    rows.map(async (r) => {
+      const [c] = await db.select({ n: count() }).from(searches).where(eq(searches.userId, r.id));
+      return { id: r.id, email: r.email, name: r.name, role: r.role as Role, searches: c?.n ?? 0 };
+    }),
+  );
+  const foundSubjects = new Set(rows.map((r) => r.subject));
+  const missing = subjects.filter((s) => !foundSubjects.has(s)).map((s) => s.slice("local:".length));
+  let removesLastAdmin = false;
+  if (found.some((f) => f.role === "admin")) {
+    const ids = found.map((f) => f.id);
+    const [left] = await db
+      .select({ n: count() })
+      .from(users)
+      .where(and(eq(users.role, "admin"), like(users.subject, "local:%"), notInArray(users.id, ids)));
+    removesLastAdmin = (left?.n ?? 0) === 0;
+  }
+  return { found, missing, removesLastAdmin };
+}
+
+/**
+ * Elimina account con email e password. Le loro ricerche restano nello storico senza autore, oppure si eliminano con
+ * `withSearches` (le offerte vanno via con la ricerca). Tutto in una transazione, con una riga di audit per account.
+ */
+export async function removeLocalAccounts(db: Db, ids: number[], opts: { withSearches?: boolean } = {}): Promise<number> {
+  if (!ids.length) return 0;
+  return db.transaction(async (tx) => {
+    if (opts.withSearches) await tx.delete(searches).where(inArray(searches.userId, ids));
+    else await tx.update(searches).set({ userId: null }).where(inArray(searches.userId, ids));
+    const removed = await tx
+      .delete(users)
+      .where(and(inArray(users.id, ids), like(users.subject, "local:%")))
+      .returning({ id: users.id, email: users.email, role: users.role });
+    if (removed.length)
+      await tx.insert(auditEvents).values(
+        removed.map((r) => ({ userId: null, action: "user.removed", detail: { email: r.email, role: r.role, withSearches: !!opts.withSearches } })),
+      );
+    return removed.length;
+  });
 }

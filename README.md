@@ -49,7 +49,7 @@ npm install
 cp .env.example .env          # poi in .env: APP_SECRET=<openssl rand -base64 48>
 npm run user:add -- --email admin@example.com --name "Admin" --role admin   # chiede la password (non si vede)
 npm run dev                   # http://localhost:8090 → pagina di accesso
-npm test                      # 62 test
+npm test                      # 69 test
 ```
 
 `npm run dev` e `npm run user:add` leggono da soli il file `.env`. Con `LOCAL_SIGNUP=1` ci si può anche registrare
@@ -79,7 +79,11 @@ docker compose up -d --build
 - Chi si registra da solo è sempre **user**: l'email non è verificata, quindi `ADMIN_USERS` non vale per questi account.
   Manager e admin si creano con `npm run user:add -- --role manager|admin`, che con un'email esistente aggiorna nome,
   ruolo e password. Il ruolo di un account locale vale dal database: cambia al login successivo o entro un minuto.
-- Con PGlite il database regge un solo processo: `user:add` si rifiuta di partire se il server è acceso.
+- `npm run users:list` mostra gli account e come sono salvate le password (algoritmo, parametri, sale, hash).
+- `npm run user:remove -- email1 [email2 …]` elimina account locali dopo una conferma: le loro ricerche restano nello
+  storico senza autore (`--with-searches` le elimina), l'ultimo admin non si elimina (salvo `--force`), ogni
+  eliminazione va nell'audit.
+- Con PGlite il database regge un solo processo: questi comandi si rifiutano di partire se il server è acceso.
 - Accessi riusciti, falliti e registrazioni finiscono in `audit_events`.
 
 ## Accesso con Entra ID
