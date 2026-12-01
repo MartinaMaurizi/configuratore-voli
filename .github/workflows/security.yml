@@ -1,0 +1,117 @@
+# Sicurezza: SBOM (inventario dei componenti, con CPE) e scansione delle vulnerabilità di dipendenze e immagini.
+#
+# Blocca (pipeline rossa) se trova vulnerabilità Critical o High per cui esiste una correzione: vanno aggiornate.
+# Le vulnerabilità senza correzione e i rischi accettati in .grype.yaml non bloccano, ma restano visibili nella
+# scheda Security del repository. Gira anche ogni notte: nuove CVE escono anche se il codice non cambia.
+name: Security
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm:
+    name: Dipendenze npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # le dipendenze di produzione finiscono nell'immagine: qui si blocca su High e Critical
+      - name: Dipendenze di produzione
+        run: npm audit --omit=dev --audit-level=high
+      # quelle di sviluppo non vanno in produzione: solo rapporto (rischi valutati in docs/sicurezza)
+      - name: Tutte le dipendenze (rapporto)
+        run: npm audit || true
+
+  immagini:
+    name: Immagine ${{ matrix.nome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write   # pubblicare i risultati nella scheda Security
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: app, contesto: . }
+          - { nome: postgres-patroni, contesto: deploy/patroni }
+          - { nome: caddy, contesto: deploy/caddy }
+          - { nome: haproxy, servizio: haproxy }
+          - { nome: etcd, servizio: etcd1 }
+    env:
+      IMMAGINE: scansione/${{ matrix.nome }}:ci
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+        if: matrix.contesto
+      - name: Build
+        if: matrix.contesto
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.contesto }}
+          tags: ${{ env.IMMAGINE }}
+          load: true
+          pull: true
+          # di notte senza cache: entrano gli aggiornamenti di sicurezza usciti per il sistema operativo
+          no-cache: ${{ github.event_name == 'schedule' }}
+
+      # immagini di terzi: la versione è quella scritta in docker-compose.yml (aggiornata da Dependabot)
+      - name: Immagine da docker-compose.yml
+        if: matrix.servizio
+        run: |
+          cp .env.example .env
+          REF=$(docker compose config --format json | jq -r '.services["${{ matrix.servizio }}"].image')
+          echo "immagine: $REF"
+          docker pull "$REF"
+          docker tag "$REF" "$IMMAGINE"
+
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@v0.24.3
+        with:
+          image: ${{ env.IMMAGINE }}
+          format: cyclonedx-json
+          artifact-name: sbom-${{ matrix.nome }}.cdx.json
+
+      # Grype legge .grype.yaml dalla radice del repository (rischi accettati)
+
+      # 1) rapporto completo, anche le vulnerabilità senza correzione: non blocca, va nella scheda Security
+      - name: Scansione completa (rapporto)
+        id: rapporto
+        uses: anchore/scan-action@v7.4.2
+        with:
+          image: ${{ env.IMMAGINE }}
+          fail-build: false
+          output-format: sarif
+      - name: Risultati nella scheda Security
+        uses: github/codeql-action/upload-sarif@v4.39.3
+        with:
+          sarif_file: ${{ steps.rapporto.outputs.sarif }}
+          category: grype-${{ matrix.nome }}
+
+      # 2) controllo bloccante: Critical o High per cui esiste una correzione → pipeline rossa
+      - name: Controllo bloccante (Critical/High correggibili)
+        uses: anchore/scan-action@v7.4.2
+        with:
+          image: ${{ env.IMMAGINE }}
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table

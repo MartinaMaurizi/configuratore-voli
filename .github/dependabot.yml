@@ -1,0 +1,41 @@
+# Dependabot: ogni lunedì apre pull request con gli aggiornamenti. Ogni PR passa dalle pipeline CI e Security
+# (test, build, scansione delle vulnerabilità) prima di poter entrare in master.
+version: 2
+updates:
+  # librerie npm, raggruppate per non aprire una PR per pacchetto
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Rome }
+    open-pull-requests-limit: 5
+    groups:
+      npm-produzione:
+        dependency-type: production
+        update-types: [minor, patch]
+      npm-sviluppo:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  # immagini base dei Dockerfile (app, PostgreSQL + Patroni, Caddy)
+  - package-ecosystem: docker
+    directories: [/, /deploy/patroni, /deploy/caddy]
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Rome }
+    ignore:
+      # salto di versione principale di PostgreSQL: richiede pg_upgrade dei dati, si fa di proposito
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+      # Node: la versione principale si sceglie fra le LTS, non in automatico
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+
+  # immagini usate direttamente in docker-compose.yml (etcd, HAProxy)
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Rome }
+
+  # versioni delle GitHub Actions usate nelle pipeline
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Rome }
+    groups:
+      azioni:
+        patterns: ["*"]

@@ -117,6 +117,23 @@ docker compose exec pg1 /opt/patroni/bin/patronictl -c /etc/patroni/patroni.yml 
 bash deploy/failover-demo.sh                                          # failover del database dal vivo
 ```
 
+## Pipeline CI/CD e sicurezza
+
+| Pipeline | Quando | Cosa fa |
+|---|---|---|
+| **Dependabot** | ogni lunedì | apre PR con gli aggiornamenti di librerie npm, immagini Docker e GitHub Actions |
+| **CI** | push e pull request | tipi, test, build, `docker-compose.yml` valido, build delle immagini |
+| **Security** | push, PR, ogni notte | SBOM (CycloneDX, con CPE) e scansione Grype di ogni immagine; risultati nella scheda Security; **fallisce se c'è una vulnerabilità Critical/High correggibile**; `npm audit` |
+| **Release** | dopo una CI verde su `master` | ripete la scansione e pubblica le immagini su `ghcr.io` con SBOM e provenienza |
+
+Un aggiornamento entra così: Dependabot apre la PR → CI e Security la verificano → si fa il merge → Release pubblica
+le immagini. I rischi accettati (vulnerabilità con correzione non applicabile da noi) sono in `.grype.yaml`, ciascuno
+col motivo. Inventario CPE e analisi: `docs/sicurezza/inventario-cpe.md`.
+
+Le immagini hanno versioni fissate (niente `latest`): una build è ripetibile e ogni cambio di versione è una PR
+visibile. Dopo un aggiornamento di PostgreSQL che cambia la versione di glibc vanno ricostruiti gli indici (vedi
+l'inventario).
+
 ## Accesso con email e password
 
 - Gli account stanno nella tabella `users` (subject `local:<email>`). La password non è mai salvata: si salva l'hash
@@ -181,8 +198,10 @@ public/
   fields.js                       calendario, campo aeroporto, contatori
   ui/ui.js, ui/app.css            kit dell'interfaccia: finestre, menu a tendina, suggerimenti; tema chiaro e scuro
 drizzle/                          migrazioni SQL (npm run db:generate dopo aver cambiato lo schema; npm run db:migrate)
-deploy/                           Caddyfile (bilanciatore dell'app), haproxy.cfg (connessioni al primario),
+deploy/                           caddy/ (immagine e Caddyfile del bilanciatore), haproxy.cfg (connessioni al primario),
                                   patroni/ (immagine PostgreSQL + Patroni), failover-demo.sh
+.github/                          workflows ci, security, release; dependabot.yml
+docs/sicurezza/                   inventario CPE, vulnerabilità e piano
 test/                             vitest
 ```
 
