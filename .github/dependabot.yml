@@ -28,11 +28,23 @@ updates:
         update-types: [version-update:semver-major]
 
   # immagini usate direttamente nei compose (etcd, HAProxy; PostgreSQL e ZAP dell'ambiente DAST)
+  # Si propongono solo aggiornamenti dentro il ramo scelto; un cambio di ramo si decide di proposito.
   - package-ecosystem: docker-compose
     directories: [/, /deploy/dast]
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Rome }
+    ignore:
+      # PostgreSQL dell'ambiente DAST: stessa versione principale della produzione (16)
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+      # HAProxy: si resta sul ramo LTS scelto (3.2.x)
+      - dependency-name: haproxy
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # etcd coordina il failover del database: un cambio di versione minore si prova prima sul cluster
+      - dependency-name: etcd-development/etcd
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
-  # versioni delle GitHub Actions usate nelle pipeline
+  # versioni delle GitHub Actions usate nelle pipeline, fissate all'impronta del commit (SHA) con la versione in
+  # commento: un'etichetta si può spostare, un'impronta no. Dependabot aggiorna entrambe.
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Rome }

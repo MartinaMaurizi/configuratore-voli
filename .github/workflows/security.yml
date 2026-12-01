@@ -26,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # validazione contro lo schema JSON ufficiale di OpenVEX (copia in security/vex/): rifiuta stati inesistenti,
       # not_affected senza giustificazione, affected senza azione da intraprendere
       - name: Validazione contro lo schema OpenVEX
@@ -76,13 +76,13 @@ jobs:
     env:
       IMMAGINE: scansione/${{ matrix.nome }}:ci
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: matrix.contesto
       - name: Build
         if: matrix.contesto
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.contesto }}
           tags: ${{ env.IMMAGINE }}
@@ -102,7 +102,7 @@ jobs:
           docker tag "$REF" "$IMMAGINE"
 
       - name: SBOM (CycloneDX)
-        uses: anchore/sbom-action@v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.IMMAGINE }}
           format: cyclonedx-json
@@ -113,20 +113,20 @@ jobs:
       # 1) rapporto completo, anche le vulnerabilità senza correzione: non blocca, va nella scheda Security
       - name: Scansione completa (rapporto)
         id: rapporto
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ env.IMMAGINE }}
           fail-build: false
           output-format: sarif
       - name: Risultati nella scheda Security
-        uses: github/codeql-action/upload-sarif@v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ steps.rapporto.outputs.sarif }}
           category: grype-${{ matrix.nome }}
 
       # 2) controllo bloccante: Critical o High per cui esiste una correzione → pipeline rossa
       - name: Controllo bloccante (Critical/High correggibili)
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ env.IMMAGINE }}
           fail-build: true

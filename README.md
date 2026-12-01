@@ -140,7 +140,8 @@ DAST in locale: `bash deploy/dast/run.sh` (passiva) o `bash deploy/dast/run.sh f
 `deploy/dast/report/zap.html`. Inventario CPE e analisi: `docs/sicurezza/inventario-cpe.md`.
 
 Le immagini hanno versioni fissate (niente `latest`): una build è ripetibile e ogni cambio di versione è una PR
-visibile. Dopo un aggiornamento di PostgreSQL che cambia la versione di glibc vanno ricostruiti gli indici (vedi
+visibile. Le GitHub Actions sono fissate all'impronta del commit (SHA), non a un'etichetta che si può spostare;
+Dependabot propone solo aggiornamenti dentro i rami scelti (PostgreSQL 16, HAProxy 3.2, etcd 3.7). Dopo un aggiornamento di PostgreSQL che cambia la versione di glibc vanno ricostruiti gli indici (vedi
 l'inventario).
 
 ## Accesso con email e password
