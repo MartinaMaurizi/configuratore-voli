@@ -145,7 +145,9 @@ export async function buildApp({ config, db, provider, identity, logger = false 
       })
       .safeParse(req.query);
     if (!q.success) return reply.code(400).send(badRequest(q.error));
-    return { searches: await listSearches(db, actor, q.data) };
+    // nome leggibile del fornitore (es. "Google Flights (SerpApi)") accanto al suo identificativo tecnico
+    const rows = await listSearches(db, actor, q.data);
+    return { searches: rows.map((s) => ({ ...s, providerLabel: providerLabel(s.provider).label })) };
   });
 
   app.get("/api/searches/:id", async (req, reply) => {
