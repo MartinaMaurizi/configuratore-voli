@@ -16,7 +16,7 @@
 # Porte legate a 127.0.0.1: niente è raggiungibile dalla rete.
 
 x-etcd: &etcd
-  image: gcr.io/etcd-development/etcd:v3.6.17
+  image: gcr.io/etcd-development/etcd:v3.7.4
   command: ["/usr/local/bin/etcd"]
   restart: unless-stopped
 
