@@ -21,6 +21,9 @@ Ricerca e confronto voli; progetto dimostrativo personale. Dettagli in `README.m
 - Più copie (docker compose: 2 repliche dietro Caddy): niente stato in memoria che conti. Sessione nel cookie,
   tentativi in `login_failures`, dati in PostgreSQL; migrazioni dal servizio `migrate` (advisory lock in `db/client.ts`).
   `TRUST_PROXY=1` solo dietro Caddy. Guardia: `test/attempts.test.ts` (due copie sullo stesso database).
+- Aggiornamenti e sicurezza solo via pipeline: Dependabot → PR → CI + Security (Grype blocca Critical/High
+  correggibili) → merge → Release (ghcr.io). Versioni delle immagini sempre fissate; rischi accettati in `.grype.yaml`
+  col motivo. Inventario: `docs/sicurezza/inventario-cpe.md`.
 - Schema cambiato → `npm run db:generate` e commit della migrazione.
 
 ## Comandi

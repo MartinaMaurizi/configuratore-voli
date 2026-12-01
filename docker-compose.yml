@@ -12,10 +12,11 @@
 #   lb       Caddy: unico ingresso dell'app, distribuisce le richieste e salta le copie che non rispondono
 #
 # Restano singoli (in produzione: servizi gestiti o ridondati): haproxy e lb.
+# Versioni delle immagini fissate: le aggiorna Dependabot con pull request verificate da CI e scansione di sicurezza.
 # Porte legate a 127.0.0.1: niente è raggiungibile dalla rete.
 
 x-etcd: &etcd
-  image: gcr.io/etcd-development/etcd:v3.6.16
+  image: gcr.io/etcd-development/etcd:v3.6.17
   command: ["/usr/local/bin/etcd"]
   restart: unless-stopped
 
@@ -66,7 +67,7 @@ services:
     volumes: [ "pg2:/var/lib/postgresql/data" ]
 
   haproxy:
-    image: haproxy:3.2.27-alpine
+    image: haproxy:3.2.28-alpine
     volumes: [ "./deploy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" ]
     # 55433: database dall'host (npm run user:add, psql); 7000: pagina di stato. Solo sviluppo.
     ports: [ "127.0.0.1:55433:5432", "127.0.0.1:7000:7000" ]
@@ -99,9 +100,8 @@ services:
     restart: unless-stopped
 
   lb:
-    image: caddy:2
+    build: ./deploy/caddy
     ports: [ "127.0.0.1:8090:80" ]
-    volumes: [ "./deploy/Caddyfile:/etc/caddy/Caddyfile:ro" ]
     depends_on: [ app ]
     restart: unless-stopped
 

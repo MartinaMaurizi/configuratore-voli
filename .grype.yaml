@@ -1,0 +1,16 @@
+# Configurazione di Grype (scansione delle vulnerabilità) usata dalla pipeline Security.
+# La pipeline fallisce solo per vulnerabilità Critical/High per cui esiste una correzione (only-fixed).
+#
+# RISCHI ACCETTATI: vulnerabilità con una correzione che però non possiamo applicare noi. Ognuna ha il motivo;
+# va tolta quando la correzione arriva (Dependabot propone le nuove versioni delle immagini).
+ignore:
+  # Librerie Go compilate dentro il binario di Caddy 2.11.9: si correggono solo con una nuova versione di Caddy.
+  # Caddy qui è solo il bilanciatore locale (porta 127.0.0.1:8090), non esposto alla rete.
+  - vulnerability: GO-2026-6860   # golang.org/x/net, corretta in 0.62.0
+    package:
+      name: golang.org/x/net
+      location: "/usr/bin/caddy"
+  - vulnerability: GO-2026-6865   # github.com/klauspost/compress, corretta in 1.20.2
+    package:
+      name: github.com/klauspost/compress
+      location: "/usr/bin/caddy"
