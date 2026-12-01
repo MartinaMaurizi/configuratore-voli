@@ -3,7 +3,7 @@
 # ZAP raggiunge l'app nella rete di questo progetto compose.
 services:
   db:
-    image: postgres:16.16-trixie
+    image: postgres:19.0-trixie
     environment:
       POSTGRES_USER: voli
       POSTGRES_PASSWORD: dast-solo-scansione
