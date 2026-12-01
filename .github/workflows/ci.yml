@@ -1,0 +1,49 @@
+# Integrazione continua: a ogni push e pull request controlla tipi, test, build e configurazione Docker.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tipi, test e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Controllo dei tipi
+        run: npm run typecheck
+      # i test usano PGlite (PostgreSQL in memoria) e fornitori finti: niente database né chiavi
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  docker:
+    name: Configurazione e immagini Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # docker compose legge .env: in CI basta l'esempio (nessun segreto)
+      - run: cp .env.example .env
+      - name: docker-compose.yml valido
+        run: docker compose config --quiet
+      - name: Immagine dell'app
+        run: docker build -t configuratore-voli:ci .
+      - name: Immagine PostgreSQL + Patroni
+        run: docker build -t configuratore-voli-patroni:ci deploy/patroni

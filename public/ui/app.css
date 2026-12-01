@@ -99,6 +99,9 @@ input[type=checkbox]:checked::before { transform: scale(1); }
 .field > .seg, .field > .counter { justify-self: start; }
 .field-err { margin: 12px 0 0; color: var(--warn); font-size: 13px; }
 label.check { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+label.check.disabled { color: var(--ink-3); cursor: default; }
+label.check .na { font-size: 12px; }
+input[type=checkbox]:disabled { opacity: .45; cursor: default; }
 
 /* menu a tendina (ui.js) */
 .ui-select { width: 100%; justify-content: space-between; background: var(--field); padding: 10px 12px; }

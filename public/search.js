@@ -75,7 +75,29 @@ function show(res){
   const r=res.request;
   $("res-title").textContent=`${r.origin} → ${r.destination}${r.returnDate?" → "+r.origin:""}`;
   $("res-meta").textContent=`${VF.dayLong(r.departDate)}${r.returnDate?" – "+VF.dayLong(r.returnDate):""} · ${pax(r)} · ${VF.CABIN[r.cabin]} · cercato il ${UI.dateTime(res.createdAt)}${res.by?" da "+res.by:""} · ${res.provider.label}`;
+  filterAvailability();
   render();
+}
+
+/**
+ * Filtri che dipendono da dati che non tutti i fornitori danno (Google Flights non indica bagaglio né rimborsabilità):
+ * se nessun volo della ricerca ha il dato, il filtro si disattiva invece di nascondere tutti i voli.
+ */
+function filterAvailability(){
+  const offers=current.offers;
+  const set=(id,available,why)=>{
+    const cb=$(id), label=cb.closest("label"), note=label.querySelector(".na");
+    cb.disabled=!available;
+    if(!available) cb.checked=false;
+    label.classList.toggle("disabled",!available);
+    if(available){ delete label.dataset.tip; note?.remove(); }
+    else { label.dataset.tip=why; if(!note) label.insertAdjacentHTML("beforeend",' <span class="na">· non disponibile</span>'); }
+  };
+  const bag=offers.some(o=>o.baggage.checked!=null), refund=offers.some(o=>o.refundable!=null);
+  set("f-bag",bag,"Il fornitore dei voli non indica il bagaglio in stiva per questi risultati.");
+  set("f-refund",refund,"Il fornitore dei voli non indica se queste tariffe sono rimborsabili.");
+  if(!bag) view.bag=false;
+  if(!refund) view.refund=false;
 }
 const pax=r=>{ const p=[`${r.adults} ${r.adults===1?"adulto":"adulti"}`]; if(r.children) p.push(`${r.children} ${r.children===1?"bambino":"bambini"}`); return p.join(", "); };
 
@@ -181,8 +203,8 @@ ${row("Durata totale",offers.map(o=>VF.dur(o.totalDurationMin)),"min",o=>o.total
 ${row("Scali",offers.map(o=>String(o.totalStops)),"min",o=>o.totalStops)}
 ${row("Andata",offers.map(o=>legTxt(o.slices[0])))}
 ${current.request.returnDate?row("Ritorno",offers.map(o=>legTxt(o.slices[1]))):""}
-${row("Bagaglio in stiva",offers.map(o=>o.baggage.checked==null?"n.d.":String(o.baggage.checked)),"max",o=>o.baggage.checked)}
-${row("Rimborsabile",offers.map(o=>o.refundable==null?"n.d.":o.refundable?"Sì":"No"),"max",o=>o.refundable==null?null:o.refundable?1:0)}
+${offers.some(o=>o.baggage.checked!=null)?row("Bagaglio in stiva",offers.map(o=>o.baggage.checked==null?"n.d.":String(o.baggage.checked)),"max",o=>o.baggage.checked):""}
+${offers.some(o=>o.refundable!=null)?row("Rimborsabile",offers.map(o=>o.refundable==null?"n.d.":o.refundable?"Sì":"No"),"max",o=>o.refundable==null?null:o.refundable?1:0):""}
 ${row("Indice di convenienza",offers.map(o=>`${Math.round((1-o.score)*100)}/100`),"max",o=>Math.round((1-o.score)*100))}
 </tbody></table></div><p class="note">Indice di convenienza: 60% prezzo, 30% durata, 10% scali, rispetto a tutti i voli della ricerca (100 = il più economico, il più veloce e con meno scali insieme). ✓ = il valore migliore tra quelli confrontati.</p>`;
   UI.modal({title:"Confronto voli", body:html, size:"xl", actions:[{label:"Chiudi",value:true,primary:true}]});

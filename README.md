@@ -1,5 +1,7 @@
 # Configuratore voli
 
+[![CI](https://github.com/MartinaMaurizi/configuratore-voli/actions/workflows/ci.yml/badge.svg)](https://github.com/MartinaMaurizi/configuratore-voli/actions/workflows/ci.yml)
+
 Applicazione web per **cercare e confrontare voli**: backend TypeScript (Fastify), database PostgreSQL (Drizzle ORM),
 frontend senza framework, accesso con **email e password** o **Microsoft Entra ID**. Progetto dimostrativo.
 
@@ -29,7 +31,7 @@ l'interfaccia `FlightProvider` (`src/flights/types.ts`):
   (`src/flights/providers/serpapi.ts`). Solo andata = 1 ricerca SerpApi; andata e ritorno = 1 + `SERPAPI_RETURN_OPTIONS`
   (default 3), perché Google Flights dà i ritorni di un'andata solo con una seconda chiamata: si completano le andate
   migliori e si compongono offerte andata + ritorno col prezzo totale. Bagaglio e rimborsabilità non sono disponibili
-  (Google li dà solo come testo). SerpApi legge le pagine di Google Flights: i termini d'uso di Google restano una zona
+  (Google li dà solo come testo): i due filtri si disattivano con «non disponibile» e spariscono dal confronto. SerpApi legge le pagine di Google Flights: i termini d'uso di Google restano una zona
   grigia, quindi va bene per una demo, non per un uso commerciale;
 - `duffel`: adattatore per l'API Duffel v2 (`src/flights/providers/duffel.ts`), scritto sulla documentazione e
   provato con una risposta d'esempio; va verificato con un token vero.
