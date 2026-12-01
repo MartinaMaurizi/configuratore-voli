@@ -4,6 +4,7 @@ import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { openDb, type DbHandle } from "../src/db/client.js";
 import { createMockProvider } from "../src/flights/providers/mock.js";
+import { searches } from "../src/db/schema.js";
 import { ProviderError, type FlightProvider } from "../src/flights/types.js";
 
 let handle: DbHandle;
@@ -89,9 +90,21 @@ describe("API", () => {
     const list = (await app.inject("/api/searches?origin=BLQ&destination=BCN")).json().searches;
     expect(list).toHaveLength(2);
     expect(list[0].minPriceCents).toBeGreaterThan(0);
+    // nello storico il fornitore ha anche il nome leggibile, non solo l'identificativo tecnico
+    expect(list[0]).toMatchObject({ provider: "mock", providerLabel: "Dati di prova" });
     const h = (await app.inject("/api/history?origin=BLQ&destination=BCN")).json().points;
     expect(h.map((p: { departDate: string }) => p.departDate)).toEqual(["2027-05-01", "2027-05-08"]);
     expect(typeof h[0].minPriceCents).toBe("number");
+  });
+
+  it("storico: una ricerca fatta con Google Flights mostra il nome leggibile del fornitore", async () => {
+    const me = (await app.inject("/api/me")).json();
+    await handle.db.insert(searches).values({
+      userId: me.id, provider: "serpapi", testData: false, origin: "FCO", destination: "NRT", departDate: "2027-06-01",
+      adults: 1, children: 0, cabin: "economy", offerCount: 0, durationMs: 10,
+    });
+    const list = (await app.inject("/api/searches?origin=FCO&destination=NRT")).json().searches;
+    expect(list[0]).toMatchObject({ provider: "serpapi", providerLabel: "Google Flights (SerpApi)" });
   });
 
   it("ricerca inesistente o id non valido: 404", async () => {

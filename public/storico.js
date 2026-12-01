@@ -31,7 +31,7 @@ ${rows.map(s=>{ const r=s.request;
   <td>${r.adults+r.children}</td><td>${esc(VF.CABIN[r.cabin]||r.cabin)}</td>
   <td class="n">${s.error?'<span class="pill warn" data-tip="'+esc(s.error)+'">errore</span>':s.offerCount}</td>
   <td class="n">${s.minPriceCents!=null?VF.money(s.minPriceCents,s.currency):"—"}</td>
-  <td>${s.testData?'<span class="pill amber">prova</span>':esc(s.provider)}</td></tr>`; }).join("")}
+  <td>${s.testData?'<span class="pill amber" data-tip="Dati di prova: compagnie e prezzi inventati">prova</span>':esc(s.providerLabel||s.provider)}</td></tr>`; }).join("")}
 </tbody></table>`;
   $("list-body").querySelectorAll("tr.clickable").forEach(tr=>{
     const go=()=>{ location.href=`/?s=${encodeURIComponent(tr.dataset.id)}`; };
