@@ -46,7 +46,16 @@ export async function buildApp({ config, db, provider, identity, logger = false 
     reply.header("X-Instance", INSTANCE);
     reply.header("Referrer-Policy", "same-origin");
     reply.header("X-Frame-Options", "DENY");
-    reply.header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'");
+    reply.header(
+      "Content-Security-Policy",
+      "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
+    // niente fotocamera, microfono, posizione, pagamenti… e isolamento dagli altri siti (protezioni tipo Spectre):
+    // l'app usa solo risorse proprie, quindi non serve altro (avvisi ZAP 10063 e 90004)
+    reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+    reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    reply.header("Cross-Origin-Embedder-Policy", "require-corp");
+    reply.header("Cross-Origin-Resource-Policy", "same-origin");
   });
 
   app.setErrorHandler((err, _req, reply) => {

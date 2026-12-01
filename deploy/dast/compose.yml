@@ -1,0 +1,39 @@
+# Ambiente usa e getta per la scansione DAST (OWASP ZAP): app vera in modalità produzione, PostgreSQL, dati voli di
+# prova (nessuna chiamata a servizi esterni), chiave di sessione casuale passata da run.sh. Nessuna porta sull'host:
+# ZAP raggiunge l'app nella rete di questo progetto compose.
+services:
+  db:
+    image: postgres:16.16-trixie
+    environment:
+      POSTGRES_USER: voli
+      POSTGRES_PASSWORD: dast-solo-scansione
+      POSTGRES_DB: voli
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U voli -d voli"], interval: 2s, retries: 30 }
+
+  migrate:
+    build: ../..
+    command: ["node", "dist/migrate.js"]
+    environment:
+      DATABASE_URL: postgresql://voli:dast-solo-scansione@db:5432/voli
+    depends_on: { db: { condition: service_healthy } }
+
+  app:
+    build: ../..
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "8090"
+      MIGRATE_ON_START: "0"
+      DATABASE_URL: postgresql://voli:dast-solo-scansione@db:5432/voli
+      APP_SECRET: ${APP_SECRET:?serve APP_SECRET (lo genera run.sh)}
+      PUBLIC_URL: http://app:8090
+      LOCAL_AUTH: "1"
+      LOCAL_SIGNUP: "1"
+      FLIGHT_PROVIDER: mock
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  # OWASP ZAP: qui per avere la versione in un solo posto (la aggiorna Dependabot). Si avvia solo da run.sh.
+  zap:
+    image: zaproxy/zap-stable:2.17.0
+    profiles: [scansione]
+    volumes: [ "./report:/zap/wrk:rw" ]

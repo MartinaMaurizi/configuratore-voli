@@ -39,6 +39,24 @@ jobs:
       - name: Tutte le dipendenze (rapporto)
         run: npm audit || true
 
+  vex:
+    name: Documento OpenVEX
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # validazione contro lo schema JSON ufficiale di OpenVEX (copia in security/vex/): rifiuta stati inesistenti,
+      # not_affected senza giustificazione, affected senza azione da intraprendere
+      - name: Validazione contro lo schema OpenVEX
+        run: |
+          pipx run check-jsonschema==0.39.0 \
+            --schemafile security/vex/openvex_json_schema.json security/vex/configuratore-voli.openvex.json
+      - name: Riepilogo
+        run: |
+          echo "### Dichiarazioni OpenVEX" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.statements[] | "- \(.vulnerability.name): **\(.status)**\(if .justification then " (\(.justification))" else "" end)"' \
+            security/vex/configuratore-voli.openvex.json >> "$GITHUB_STEP_SUMMARY"
+
   immagini:
     name: Immagine ${{ matrix.nome }}
     runs-on: ubuntu-latest

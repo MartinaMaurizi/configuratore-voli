@@ -23,7 +23,8 @@ Ricerca e confronto voli; progetto dimostrativo personale. Dettagli in `README.m
   `TRUST_PROXY=1` solo dietro Caddy. Guardia: `test/attempts.test.ts` (due copie sullo stesso database).
 - Aggiornamenti e sicurezza solo via pipeline: Dependabot → PR → CI + Security (Grype blocca Critical/High
   correggibili) → merge → Release (ghcr.io). Versioni delle immagini sempre fissate; rischi accettati in `.grype.yaml`
-  col motivo. Inventario: `docs/sicurezza/inventario-cpe.md`.
+  col motivo, stato standard in OpenVEX (`security/vex/`, `not_affected` solo se dimostrato). Inventario:
+  `docs/sicurezza/inventario-cpe.md`. SAST: CodeQL; DAST: `bash deploy/dast/run.sh` (ZAP, regole in rules.tsv).
 - Schema cambiato → `npm run db:generate` e commit della migrazione.
 
 ## Comandi

@@ -34,6 +34,12 @@ describe("API", () => {
       expect(r.statusCode).toBe(200);
       expect(r.body).toContain("Configuratore voli");
       expect(r.headers["content-security-policy"]).toContain("default-src 'self'");
+      expect(r.headers["content-security-policy"]).toContain("base-uri 'none'");
+      expect(r.headers["content-security-policy"]).toContain("form-action 'self'");
+      expect(r.headers["permissions-policy"]).toContain("camera=()");
+      expect(r.headers["cross-origin-opener-policy"]).toBe("same-origin");
+      expect(r.headers["cross-origin-embedder-policy"]).toBe("require-corp");
+      expect(r.headers["cross-origin-resource-policy"]).toBe("same-origin");
     }
     expect((await app.inject("/static/ui/app.css")).statusCode).toBe(200);
   });

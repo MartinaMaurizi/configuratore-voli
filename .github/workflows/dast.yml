@@ -1,0 +1,55 @@
+# DAST: OWASP ZAP attacca l'app in esecuzione dall'esterno, come farebbe un malintenzionato, anche da utente
+# collegato. Ambiente usa e getta (deploy/dast/compose.yml): app in modalità produzione, PostgreSQL, dati di prova.
+#
+#   push e PR      scansione passiva (baseline): intestazioni, cookie, messaggi d'errore, contenuti esposti
+#   ogni notte     scansione attiva (full): prova XSS, SQL injection, path traversal, command injection…
+#
+# Fallisce se ZAP trova problemi classificati FAIL in deploy/dast/rules.tsv. Rapporto HTML/JSON negli artefatti.
+name: DAST
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: "37 2 * * *"
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: Tipo di scansione
+        type: choice
+        options: [baseline, full]
+        default: baseline
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zap:
+    name: OWASP ZAP
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Scansione ZAP
+        env:
+          MODO: ${{ github.event_name == 'schedule' && 'full' || inputs.modo || 'baseline' }}
+        run: bash deploy/dast/run.sh "$MODO"
+
+      - name: Riepilogo
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f deploy/dast/report/zap.md ]; then cat deploy/dast/report/zap.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Rapporto ZAP
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: zap-rapporto
+          path: deploy/dast/report/
+          if-no-files-found: ignore

@@ -123,12 +123,21 @@ bash deploy/failover-demo.sh                                          # failover
 |---|---|---|
 | **Dependabot** | ogni lunedì | apre PR con gli aggiornamenti di librerie npm, immagini Docker e GitHub Actions |
 | **CI** | push e pull request | tipi, test, build, `docker-compose.yml` valido, build delle immagini |
-| **Security** | push, PR, ogni notte | SBOM (CycloneDX, con CPE) e scansione Grype di ogni immagine; risultati nella scheda Security; **fallisce se c'è una vulnerabilità Critical/High correggibile**; `npm audit` |
-| **Release** | dopo una CI verde su `master` | ripete la scansione e pubblica le immagini su `ghcr.io` con SBOM e provenienza |
+| **Security** (SCA + SBOM) | push, PR, ogni notte | SBOM (CycloneDX, con CPE) e scansione Grype di ogni immagine; risultati nella scheda Security; **fallisce se c'è una vulnerabilità Critical/High correggibile**; `npm audit`; validazione del documento OpenVEX contro lo schema ufficiale |
+| **CodeQL** (SAST) | push, PR, ogni lunedì | analisi statica del codice TypeScript/JavaScript e dei workflow, regole `security-extended`; risultati in Security → Code scanning |
+| **DAST** (OWASP ZAP) | push e PR: passiva · ogni notte: attiva | avvia l'app vera (`deploy/dast/`), registra un utente e la attacca dall'esterno anche da collegato; **fallisce sui problemi FAIL** di `deploy/dast/rules.tsv`; rapporto negli artefatti |
+| **Release** | dopo una CI verde su `master` | ripete la scansione e pubblica le immagini su `ghcr.io` con SBOM, provenienza e **attestazione OpenVEX firmata** |
 
-Un aggiornamento entra così: Dependabot apre la PR → CI e Security la verificano → si fa il merge → Release pubblica
-le immagini. I rischi accettati (vulnerabilità con correzione non applicabile da noi) sono in `.grype.yaml`, ciascuno
-col motivo. Inventario CPE e analisi: `docs/sicurezza/inventario-cpe.md`.
+Un aggiornamento entra così: Dependabot apre la PR → CI, Security, CodeQL e DAST la verificano → si fa il merge
+(`master` è protetto: senza controlli verdi non si entra) → Release pubblica le immagini.
+
+**OpenVEX** (`security/vex/configuratore-voli.openvex.json`): per ogni vulnerabilità valutata dice se ci riguarda
+(`not_affected` con giustificazione, `under_investigation`, `affected`, `fixed`). È lo standard leggibile dalle
+macchine; `.grype.yaml` contiene i rischi accettati nel formato che Grype usa per il controllo bloccante. Chi scarica
+un'immagine da ghcr.io può verificare la VEX firmata: `gh attestation verify oci://ghcr.io/<proprietario>/configuratore-voli-app:latest --owner <proprietario>`.
+
+DAST in locale: `bash deploy/dast/run.sh` (passiva) o `bash deploy/dast/run.sh full` (attiva); rapporto in
+`deploy/dast/report/zap.html`. Inventario CPE e analisi: `docs/sicurezza/inventario-cpe.md`.
 
 Le immagini hanno versioni fissate (niente `latest`): una build è ripetibile e ogni cambio di versione è una PR
 visibile. Dopo un aggiornamento di PostgreSQL che cambia la versione di glibc vanno ricostruiti gli indici (vedi

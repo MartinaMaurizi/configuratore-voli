@@ -27,9 +27,9 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
 
-  # immagini usate direttamente in docker-compose.yml (etcd, HAProxy)
+  # immagini usate direttamente nei compose (etcd, HAProxy; PostgreSQL e ZAP dell'ambiente DAST)
   - package-ecosystem: docker-compose
-    directory: /
+    directories: [/, /deploy/dast]
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Rome }
 
   # versioni delle GitHub Actions usate nelle pipeline

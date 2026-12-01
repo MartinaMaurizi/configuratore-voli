@@ -1,6 +1,7 @@
 # Rilascio (CD): quando la CI è verde su master, pubblica le immagini su GitHub Container Registry (ghcr.io).
 # Ogni immagine viene scansionata PRIMA della pubblicazione: se ha vulnerabilità Critical/High correggibili non
-# esce. Le immagini pubblicate hanno SBOM e attestazione di provenienza (come e da quale commit sono state fatte).
+# esce. Le immagini pubblicate hanno SBOM, attestazione di provenienza (come e da quale commit sono state fatte) e
+# il documento OpenVEX firmato come attestazione (security/vex/): stato delle vulnerabilità valutate.
 #
 #   ghcr.io/<proprietario>/configuratore-voli-app:latest  (e :sha-<commit>)
 #   ghcr.io/<proprietario>/configuratore-voli-postgres-patroni:…
@@ -31,6 +32,8 @@ jobs:
     permissions:
       contents: read
       packages: write      # pubblicare su ghcr.io
+      id-token: write      # firmare l'attestazione OpenVEX (Sigstore, senza chiavi da custodire)
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -80,6 +83,7 @@ jobs:
 
       # stessa build (dalla cache) pubblicata con SBOM e provenienza
       - name: Pubblica
+        id: pubblica
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.contesto }}
@@ -88,3 +92,17 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           sbom: true
           provenance: mode=max
+
+      - name: Nome dell'immagine (minuscolo, come lo vuole ghcr.io)
+        id: nome
+        run: echo "immagine=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/configuratore-voli-${{ matrix.nome }}" >> "$GITHUB_OUTPUT"
+
+      # VEX firmata e allegata all'immagine: verificabile con `gh attestation verify oci://… --owner …`
+      - name: Attestazione OpenVEX
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: ${{ steps.nome.outputs.immagine }}
+          subject-digest: ${{ steps.pubblica.outputs.digest }}
+          predicate-type: https://openvex.dev/ns/v0.2.0
+          predicate-path: security/vex/configuratore-voli.openvex.json
+          push-to-registry: true
