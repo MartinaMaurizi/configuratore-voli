@@ -1,0 +1,62 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/MartinaMaurizi/configuratore-voli/blob/master/security/vex/configuratore-voli.openvex.json",
+  "author": "MartinaMaurizi (Configuratore voli)",
+  "role": "Document Creator",
+  "timestamp": "2026-12-01T16:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "GHSA-67mh-4wv8-2f99",
+        "description": "esbuild <= 0.24.2: un sito web può inviare richieste al server di sviluppo di esbuild e leggerne la risposta"
+      },
+      "products": [
+        {
+          "@id": "pkg:github/MartinaMaurizi/configuratore-voli",
+          "subcomponents": [{ "@id": "pkg:npm/esbuild@0.18.20" }]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "esbuild 0.18.20 arriva da drizzle-kit (dipendenza di sviluppo) tramite @esbuild-kit/esm-loader e serve solo a caricare la configurazione di drizzle-kit: il server di sviluppo di esbuild, dove sta la vulnerabilità, non viene mai avviato. Non è presente nelle immagini Docker (npm ci --omit=dev).",
+      "timestamp": "2026-12-01T16:00:00Z"
+    },
+    {
+      "vulnerability": { "name": "GO-2026-6860" },
+      "products": [
+        {
+          "@id": "pkg:oci/configuratore-voli-caddy?repository_url=ghcr.io/martinamaurizi/configuratore-voli-caddy",
+          "subcomponents": [{ "@id": "pkg:golang/golang.org/x/net@v0.60.0" }]
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Libreria compilata nel binario di Caddy 2.11.9, corretta in golang.org/x/net 0.62.0: si corregge solo con una nuova versione di Caddy (Dependabot la proporrà). Non è ancora verificato se il codice vulnerabile sia raggiungibile. Rischio accettato temporaneamente in .grype.yaml: Caddy è esposto solo su 127.0.0.1.",
+      "timestamp": "2026-12-01T16:00:00Z"
+    },
+    {
+      "vulnerability": { "name": "GO-2026-6865" },
+      "products": [
+        {
+          "@id": "pkg:oci/configuratore-voli-caddy?repository_url=ghcr.io/martinamaurizi/configuratore-voli-caddy",
+          "subcomponents": [{ "@id": "pkg:golang/github.com/klauspost/compress@v1.20.1" }]
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Libreria compilata nel binario di Caddy 2.11.9, corretta in klauspost/compress 1.20.2: si corregge solo con una nuova versione di Caddy (Dependabot la proporrà). Non è ancora verificato se il codice vulnerabile sia raggiungibile. Rischio accettato temporaneamente in .grype.yaml: Caddy è esposto solo su 127.0.0.1.",
+      "timestamp": "2026-12-01T16:00:00Z"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-33555" },
+      "products": [
+        {
+          "@id": "pkg:oci/haproxy?repository_url=index.docker.io/library/haproxy&tag=3.2.28-alpine",
+          "subcomponents": [{ "@id": "pkg:generic/haproxy@3.2.28" }]
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Gravità Medium, non bloccante. Grype indica come correzione HAProxy 3.3.6, cioè un altro ramo: da verificare se e in quale versione è corretta nel ramo LTS 3.2 usato qui. HAProxy è raggiungibile solo dalla rete interna di docker compose e da 127.0.0.1.",
+      "timestamp": "2026-12-01T16:00:00Z"
+    }
+  ]
+}

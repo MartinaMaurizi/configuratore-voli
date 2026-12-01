@@ -1,0 +1,48 @@
+# SAST: analisi statica del codice con CodeQL (GitHub). Legge il codice senza eseguirlo e cerca schemi pericolosi
+# (iniezioni, XSS, segreti nel codice, crittografia debole…) nel backend TypeScript, nel frontend JavaScript e nei
+# workflow di GitHub Actions. I risultati vanno nella scheda Security → Code scanning.
+name: CodeQL
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 1"   # ogni lunedì: le regole di CodeQL si aggiornano anche senza modifiche al codice
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analizza:
+    name: CodeQL (${{ matrix.linguaggio }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        linguaggio: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4.39.3
+        with:
+          languages: ${{ matrix.linguaggio }}
+          build-mode: none
+          # regole di sicurezza estese, oltre a quelle predefinite
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - node_modules
+              - dist
+              - drizzle
+      - uses: github/codeql-action/analyze@v4.39.3
+        with:
+          category: /language:${{ matrix.linguaggio }}

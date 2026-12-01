@@ -156,3 +156,24 @@ Gli aggiornamenti non si fanno a mano:
 | CI (`ci.yml`) | push e PR | tipi, test, build, compose, build delle immagini |
 | Security (`security.yml`) | push, PR, **ogni notte**, a mano | SBOM CycloneDX (artefatti), scansione Grype completa nella scheda Security, **blocco su Critical/High correggibili**, `npm audit` |
 | Release (`release.yml`) | dopo una CI verde su master | nuova scansione e pubblicazione delle immagini su `ghcr.io` con SBOM e provenienza |
+
+## SAST, DAST e VEX
+
+| Pratica | Strumento | Dove |
+|---|---|---|
+| SCA + SBOM | Syft, Grype, `npm audit` | `security.yml` |
+| SAST | CodeQL (`security-extended`) | `codeql.yml` |
+| DAST | OWASP ZAP 2.17.0 (passiva su PR, attiva di notte) | `dast.yml`, `deploy/dast/` |
+| VEX | OpenVEX v0.2.0, validato contro lo schema JSON ufficiale (check-jsonschema), firmato come attestazione delle immagini | `security/vex/`, `security.yml`, `release.yml` |
+
+Dichiarazioni VEX attuali:
+
+| Vulnerabilità | Componente | Stato | Motivo |
+|---|---|---|---|
+| GHSA-67mh-4wv8-2f99 | esbuild 0.18.20 (in drizzle-kit, sviluppo) | `not_affected` | `vulnerable_code_not_in_execute_path`: il server di sviluppo non viene avviato; non è nelle immagini |
+| GO-2026-6860 | golang.org/x/net 0.60.0 in Caddy | `under_investigation` | correggibile solo con un nuovo Caddy; raggiungibilità non verificata; rischio accettato in `.grype.yaml` |
+| GO-2026-6865 | klauspost/compress 1.20.1 in Caddy | `under_investigation` | come sopra |
+| CVE-2026-33555 | HAProxy 3.2.28 | `under_investigation` | Medium; correzione indicata nel ramo 3.3, da verificare nel ramo 3.2 |
+
+Una dichiarazione `not_affected` va scritta solo quando è dimostrata: per le librerie di Caddy non lo è ancora, quindi
+restano `under_investigation`.
