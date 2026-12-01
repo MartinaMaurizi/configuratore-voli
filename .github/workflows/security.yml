@@ -102,7 +102,7 @@ jobs:
           docker tag "$REF" "$IMMAGINE"
 
       - name: SBOM (CycloneDX)
-        uses: anchore/sbom-action@v0.24.3
+        uses: anchore/sbom-action@v0.24.4
         with:
           image: ${{ env.IMMAGINE }}
           format: cyclonedx-json
@@ -113,20 +113,20 @@ jobs:
       # 1) rapporto completo, anche le vulnerabilità senza correzione: non blocca, va nella scheda Security
       - name: Scansione completa (rapporto)
         id: rapporto
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@v7.4.3
         with:
           image: ${{ env.IMMAGINE }}
           fail-build: false
           output-format: sarif
       - name: Risultati nella scheda Security
-        uses: github/codeql-action/upload-sarif@v4.39.3
+        uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: ${{ steps.rapporto.outputs.sarif }}
           category: grype-${{ matrix.nome }}
 
       # 2) controllo bloccante: Critical o High per cui esiste una correzione → pipeline rossa
       - name: Controllo bloccante (Critical/High correggibili)
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@v7.4.3
         with:
           image: ${{ env.IMMAGINE }}
           fail-build: true
