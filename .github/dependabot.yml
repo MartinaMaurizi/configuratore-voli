@@ -15,11 +15,14 @@ updates:
         dependency-type: development
         update-types: [minor, patch]
 
-  # immagini base dei Dockerfile (app, PostgreSQL + Patroni, Caddy)
+  # immagini base dei Dockerfile (app, PostgreSQL + Patroni, Caddy, HAProxy)
   - package-ecosystem: docker
-    directories: [/, /deploy/patroni, /deploy/caddy]
+    directories: [/, /deploy/patroni, /deploy/caddy, /deploy/haproxy]
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Rome }
     ignore:
+      # HAProxy: si resta sul ramo LTS scelto (3.2.x)
+      - dependency-name: haproxy
+        update-types: [version-update:semver-major, version-update:semver-minor]
       # salto di versione principale di PostgreSQL: richiede pg_upgrade dei dati, si fa di proposito
       - dependency-name: postgres
         update-types: [version-update:semver-major]
@@ -27,7 +30,7 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
 
-  # immagini usate direttamente nei compose (etcd, HAProxy; PostgreSQL e ZAP dell'ambiente DAST)
+  # immagini usate direttamente nei compose (etcd; PostgreSQL e ZAP dell'ambiente DAST)
   # Si propongono solo aggiornamenti dentro il ramo scelto; un cambio di ramo si decide di proposito.
   - package-ecosystem: docker-compose
     directories: [/, /deploy/dast]
@@ -36,9 +39,6 @@ updates:
       # PostgreSQL dell'ambiente DAST: stessa versione principale della produzione (16)
       - dependency-name: postgres
         update-types: [version-update:semver-major]
-      # HAProxy: si resta sul ramo LTS scelto (3.2.x)
-      - dependency-name: haproxy
-        update-types: [version-update:semver-major, version-update:semver-minor]
       # etcd coordina il failover del database: un cambio di versione minore si prova prima sul cluster
       - dependency-name: etcd-development/etcd
         update-types: [version-update:semver-major, version-update:semver-minor]

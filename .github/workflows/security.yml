@@ -71,7 +71,7 @@ jobs:
           - { nome: app, contesto: . }
           - { nome: postgres-patroni, contesto: deploy/patroni }
           - { nome: caddy, contesto: deploy/caddy }
-          - { nome: haproxy, servizio: haproxy }
+          - { nome: haproxy, contesto: deploy/haproxy }
           - { nome: etcd, servizio: etcd1 }
     env:
       IMMAGINE: scansione/${{ matrix.nome }}:ci
