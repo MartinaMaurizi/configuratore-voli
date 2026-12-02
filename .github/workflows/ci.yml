@@ -49,3 +49,5 @@ jobs:
         run: docker build -t configuratore-voli-patroni:ci deploy/patroni
       - name: Immagine Caddy
         run: docker build -t configuratore-voli-caddy:ci deploy/caddy
+      - name: Immagine HAProxy
+        run: docker build -t configuratore-voli-haproxy:ci deploy/haproxy
