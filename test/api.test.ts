@@ -30,7 +30,7 @@ const search = (body: object) => app.inject({ method: "POST", url: "/api/searche
 
 describe("API", () => {
   it("pagine e intestazioni di sicurezza", async () => {
-    for (const url of ["/", "/storico"]) {
+    for (const url of ["/", "/storico", "/preferiti"]) {
       const r = await app.inject(url);
       expect(r.statusCode).toBe(200);
       expect(r.body).toContain("Configuratore voli");

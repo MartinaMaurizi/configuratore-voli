@@ -11,6 +11,7 @@ import { HttpError, pageActor, requireActor as actorOf, setupAuth } from "./auth
 import type { Config } from "./config.js";
 import type { Db } from "./db/client.js";
 import { suggestAirports } from "./flights/airports.js";
+import { addFavorite, FavoritesFull, listFavorites, removeFavorite } from "./flights/favorites.js";
 import { getSearch, listSearches, priceHistory, runSearch } from "./flights/service.js";
 import { CABINS, ProviderError, SearchRequest, type FlightProvider, type ProviderInfo } from "./flights/types.js";
 
@@ -72,7 +73,7 @@ export async function buildApp({ config, db, provider, identity, logger = false 
   await setupAuth(app, { config, db, identity: identity ?? (config.entra ? entraProvider(config.entra) : undefined) });
   await app.register(fastifyStatic, { root: PUBLIC_DIR, prefix: "/static/", index: false });
 
-  const pages: Record<string, string> = { "/": "index.html", "/storico": "storico.html" };
+  const pages: Record<string, string> = { "/": "index.html", "/storico": "storico.html", "/preferiti": "preferiti.html" };
   for (const [url, file] of Object.entries(pages)) {
     const html = readFileSync(path.join(PUBLIC_DIR, file), "utf8");
     app.get(url, async (req, reply) => {
@@ -164,6 +165,35 @@ export async function buildApp({ config, db, provider, identity, logger = false 
     const q = z.object({ origin: Iata, destination: Iata, cabin: z.enum(CABINS).default("economy") }).safeParse(req.query);
     if (!q.success) return reply.code(400).send(badRequest(q.error));
     return { points: await priceHistory(db, q.data.origin, q.data.destination, q.data.cabin) };
+  });
+
+  // Preferiti: sempre e solo quelli di chi chiama (anche per manager e admin); l'utente viene dalla sessione, mai dal corpo.
+  app.get("/api/favorites", async (req, reply) => {
+    const actor = actorOf(req);
+    const q = z.object({ searchId: Uuid.optional() }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send(badRequest(q.error));
+    return { favorites: await listFavorites(db, actor, providerLabel, q.data) };
+  });
+
+  app.post("/api/favorites", async (req, reply) => {
+    const actor = actorOf(req);
+    const body = z.object({ searchId: Uuid, offerId: z.string().min(1).max(300) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send(badRequest(body.error));
+    try {
+      const fav = await addFavorite(db, actor, body.data.searchId, body.data.offerId);
+      if (!fav) return reply.code(404).send({ detail: "Volo non trovato" });
+      return reply.code(fav.created ? 201 : 200).send({ id: fav.id });
+    } catch (e) {
+      if (e instanceof FavoritesFull) return reply.code(409).send({ detail: e.message });
+      throw e;
+    }
+  });
+
+  app.delete("/api/favorites/:id", async (req, reply) => {
+    const actor = actorOf(req);
+    const id = Uuid.safeParse((req.params as { id: string }).id);
+    if (!id.success || !(await removeFavorite(db, actor, id.data))) return reply.code(404).send({ detail: "Preferito non trovato" });
+    return reply.code(204).send();
   });
 
   return app;

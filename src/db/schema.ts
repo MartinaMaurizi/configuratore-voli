@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, char, date, index, integer, jsonb, pgTable, real, serial, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, char, date, index, integer, jsonb, pgTable, real, serial, text, timestamp, unique, uuid, varchar } from "drizzle-orm/pg-core";
 import type { RankedOffer } from "../flights/compare.js";
 
 /** Utenti: la riga segue il token Entra (nome, email, ruolo aggiornati a ogni accesso). */
@@ -96,4 +96,19 @@ export const offers = pgTable(
     data: jsonb("data").$type<RankedOffer>().notNull(),
   },
   (t) => [index("offers_search_idx").on(t.searchId, t.position)],
+);
+
+/**
+ * Voli preferiti: privati, ognuno vede solo i propri (anche manager e admin). Puntano all'offerta salvata, quindi
+ * mostrano il prezzo del momento della ricerca. Spariscono con l'utente o con la ricerca da cui vengono.
+ */
+export const favorites = pgTable(
+  "favorites",
+  {
+    id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    offerId: uuid("offer_id").notNull().references(() => offers.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("favorites_user_offer_unique").on(t.userId, t.offerId), index("favorites_user_idx").on(t.userId, t.createdAt)],
 );
