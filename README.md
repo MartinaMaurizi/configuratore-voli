@@ -14,6 +14,8 @@ frontend senza framework, accesso con **email e password** o **Microsoft Entra I
 - **Confronto**: fino a 4 voli affiancati, con il valore migliore evidenziato riga per riga.
 - **Storico**: ogni ricerca (anche fallita) è salvata con le sue offerte e si riapre con `/?s=<id>`; per una tratta,
   l'andamento del prezzo minimo.
+- **Preferiti**: la ☆ su un risultato salva il volo nella pagina `/preferiti`, con il prezzo del momento della ricerca.
+  Sono privati: ognuno vede e toglie solo i propri, anche *manager* e *admin*.
 - **Accesso**: email e password (password salvate come hash scrypt) e/o Microsoft Entra ID; un *user* vede le
   proprie ricerche, *manager* e *admin* quelle di tutti.
 
@@ -232,6 +234,9 @@ tastiera. La Content Security Policy ammette solo script e stili dai file dell'a
 | GET | `/api/searches?origin=&destination=&limit=&mine=1` | storico |
 | GET | `/api/searches/:id` | una ricerca con le sue offerte |
 | GET | `/api/history?origin=&destination=&cabin=` | prezzo minimo per data di partenza e giorno di ricerca |
+| GET | `/api/favorites?searchId=` | i propri preferiti (di una ricerca, con `searchId`) |
+| POST | `/api/favorites` | `{ searchId, offerId }` salva un volo visibile all'utente (201 nuovo, 200 già salvato) |
+| DELETE | `/api/favorites/:id` | toglie un proprio preferito (404 se non c'è o è di altri) |
 
 ## Possibili sviluppi
 

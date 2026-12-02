@@ -45,6 +45,8 @@ function fillForm(r,airports){
 // ───────────── ricerca ─────────────
 let current=null; // {id, request, offers, provider}
 const view={sort:"best", hiddenCarriers:new Set(), bag:false, refund:false, picked:new Set()};
+/** preferiti della ricerca aperta: id del volo → id del preferito */
+const favs=new Map();
 
 $("search-form").addEventListener("submit",async e=>{
   e.preventDefault(); clearErr(); const req=readForm(); if(!req) return;
@@ -77,6 +79,7 @@ function show(res){
   $("res-meta").textContent=`${VF.dayLong(r.departDate)}${r.returnDate?" – "+VF.dayLong(r.returnDate):""} · ${pax(r)} · ${VF.CABIN[r.cabin]} · cercato il ${UI.dateTime(res.createdAt)}${res.by?" da "+res.by:""} · ${res.provider.label}`;
   filterAvailability();
   render();
+  loadFavs(res.id);
 }
 
 /**
@@ -122,6 +125,7 @@ function render(){
   box.innerHTML=list.map(o=>offerHtml(o,n)).join("");
   box.querySelectorAll(".offer").forEach(el=>{
     const id=el.dataset.id, cb=el.querySelector("input[type=checkbox]");
+    el.querySelector(".fav").addEventListener("click",e=>toggleFav(id,e.currentTarget));
     cb.addEventListener("change",()=>{
       if(cb.checked&&view.picked.size>=MAX_COMPARE){ cb.checked=false; UI.toast(`Puoi confrontare al massimo ${MAX_COMPARE} voli`); return; }
       if(cb.checked) view.picked.add(id); else view.picked.delete(id);
@@ -136,6 +140,7 @@ function offerHtml(o,n){
   <input type="checkbox" aria-label="Confronta questo volo" ${picked?"checked":""}>
   <div class="legs">${o.slices.map(s=>legHtml(s,o)).join("")}</div>
   <div class="price">
+    <button type="button" class="fav" ${favAttrs(favs.has(id))}>${favs.has(id)?"★":"☆"}</button>
     <div class="amt">${VF.money(o.totalCents,o.currency)}</div>
     <div class="pp">${n>1?`${VF.money(Math.round(o.totalCents/n),o.currency)} in media a passeggero`:"totale"}</div>
     ${badges?`<div class="tags">${badges}</div>`:""}
@@ -163,6 +168,36 @@ function segsHtml(s,i,count){
     const lay=j>0?Math.round((Date.parse(g.departAt)-Date.parse(s.segments[j-1].arriveAt))/60000):0;
     return `${j>0?`<div class="lay">Scalo a ${esc(g.from)} · ${esc(VF.dur(lay))}</div>`:""}<div class="seg-row"><span>${esc(VF.time(g.departAt))} → ${esc(VF.time(g.arriveAt))}</span><span>${esc(g.from)} → ${esc(g.to)} · ${esc(g.carrierName)} ${esc(g.flightNumber)}</span><span>${esc(VF.dur(g.durationMin))}</span></div>`; }).join("");
   return head+rows;
+}
+
+// ───────────── preferiti ─────────────
+const favLabel=on=>on?"Togli dai preferiti":"Aggiungi ai preferiti";
+function favAttrs(on){ return `aria-pressed="${on}" aria-label="${favLabel(on)}" data-tip="${favLabel(on)}"`; }
+function paintFav(btn,on){ btn.setAttribute("aria-pressed",String(on)); btn.setAttribute("aria-label",favLabel(on)); btn.dataset.tip=favLabel(on); btn.textContent=on?"★":"☆"; }
+async function loadFavs(searchId){
+  favs.clear();
+  try{
+    const {favorites}=await UI.api(`/api/favorites?searchId=${encodeURIComponent(searchId)}`);
+    if(!current||current.id!==searchId) return; // nel frattempo è stata aperta un'altra ricerca
+    favorites.forEach(f=>favs.set(f.offer.providerOfferId,f.id));
+    if(favs.size) render();
+  }catch(ex){ VF.loginIfExpired(ex); }
+}
+async function toggleFav(offerId,btn){
+  btn.disabled=true;
+  try{
+    if(favs.has(offerId)){
+      await UI.api(`/api/favorites/${encodeURIComponent(favs.get(offerId))}`,{method:"DELETE"});
+      favs.delete(offerId); UI.toast("Tolto dai preferiti");
+    }else{
+      const r=await UI.api("/api/favorites",{method:"POST",body:{searchId:current.id,offerId}});
+      favs.set(offerId,r.id); UI.toast("Aggiunto ai preferiti");
+    }
+  }catch(ex){
+    if(VF.loginIfExpired(ex)) return;
+    if(ex.status===404&&favs.has(offerId)) favs.delete(offerId); // già tolto da un'altra scheda
+    UI.toast(ex.message);
+  }finally{ btn.disabled=false; paintFav(btn,favs.has(offerId)); }
 }
 
 // ───────────── ordinamento e filtri ─────────────
