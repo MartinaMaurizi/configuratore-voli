@@ -26,7 +26,7 @@ try {
 
   const local = rows.filter((r) => r.hash);
   const others = rows.length - local.length;
-  console.log(`\nUtenti con email e password: ${local.length}${others ? ` (più ${others} senza password: Entra ID o utente di sviluppo)` : ""}\n`);
+  console.log(`\nUtenti con email e password: ${local.length}${others ? ` (più ${others} senza password: Entra ID, Keycloak o utente di sviluppo)` : ""}\n`);
 
   for (const u of local) {
     const [algo, n, r, p, salt, hash] = u.hash!.split("$");

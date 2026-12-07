@@ -12,7 +12,7 @@ app.log.info(
   `database: ${handle.kind}${handle.kind === "pglite" ? ` (${config.pgliteDir}, solo sviluppo)` : ""} · fornitore: ${provider.info.label} · accesso: ${
     config.devAuthBypass
       ? `DEV_AUTH_BYPASS (${config.devUser!.email}, ${config.devUser!.role})`
-      : [config.entra && "Entra ID", config.localAuth && `email e password${config.localSignup ? " (registrazione aperta)" : ""}`].filter(Boolean).join(" + ")
+      : [config.entra && "Entra ID", config.keycloak && `Keycloak (${config.keycloak.issuer})`, config.localAuth && `email e password${config.localSignup ? " (registrazione aperta)" : ""}`].filter(Boolean).join(" + ")
   }`,
 );
 

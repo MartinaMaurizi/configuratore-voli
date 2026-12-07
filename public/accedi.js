@@ -1,11 +1,11 @@
-/* Configuratore voli — pagina di accesso: Microsoft (Entra ID) e/o email e password. */
+/* Configuratore voli — pagina di accesso: Microsoft (Entra ID), Keycloak e/o email e password. */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const next = new URLSearchParams(location.search).get("next") || "/";
   const login = $("login-form");
   const register = $("register-form");
-  let options = { entra: false, password: false, signup: false };
+  let options = { entra: false, keycloak: false, password: false, signup: false };
 
   // ── mostra/nascondi password ──
   document.querySelectorAll(".reveal").forEach((b) =>
@@ -94,7 +94,8 @@
     register.hidden = !signup;
     $("title").textContent = signup ? "Crea un account" : "Accedi";
     $("entra").hidden = signup || !options.entra;
-    $("or").hidden = signup || !(options.entra && options.password);
+    $("keycloak").hidden = signup || !options.keycloak;
+    $("or").hidden = signup || !((options.entra || options.keycloak) && options.password);
     const sw = $("switch");
     sw.hidden = !options.signup;
     sw.innerHTML = signup ? 'Hai già un account? <a href="#" data-mode="login">Accedi</a>' : 'Non hai un account? <a href="#" data-mode="register">Creane uno</a>';
@@ -114,7 +115,8 @@
       /* resta tutto nascosto: messaggio sotto */
     }
     $("entra").href = `/auth/entra?next=${encodeURIComponent(next)}`;
-    $("none").hidden = options.entra || options.password;
+    $("keycloak").href = `/auth/keycloak?next=${encodeURIComponent(next)}`;
+    $("none").hidden = options.entra || options.keycloak || options.password;
     mode(location.hash === "#registrati" && options.signup ? "register" : "login");
   })();
 })();

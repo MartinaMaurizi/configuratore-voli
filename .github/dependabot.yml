@@ -42,6 +42,9 @@ updates:
       # etcd coordina il failover del database: un cambio di versione minore si prova prima sul cluster
       - dependency-name: etcd-development/etcd
         update-types: [version-update:semver-major, version-update:semver-minor]
+      # Keycloak: un cambio di versione principale può cambiare il formato del realm, si prova di proposito
+      - dependency-name: keycloak/keycloak
+        update-types: [version-update:semver-major]
 
   # versioni delle GitHub Actions usate nelle pipeline, fissate all'impronta del commit (SHA) con la versione in
   # commento: un'etichetta si può spostare, un'impronta no. Dependabot aggiorna entrambe.

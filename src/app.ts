@@ -6,11 +6,12 @@ import fastifyStatic from "@fastify/static";
 import { sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
-import { entraProvider, type IdentityProvider } from "./auth/entra.js";
+import { entraProvider, keycloakProvider, type IdentityProvider } from "./auth/oidc.js";
 import { HttpError, pageActor, requireActor as actorOf, setupAuth } from "./auth/session.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/client.js";
 import { suggestAirports } from "./flights/airports.js";
+import { filterOptions } from "./flights/filters.js";
 import { addFavorite, FavoritesFull, listFavorites, removeFavorite } from "./flights/favorites.js";
 import { getSearch, listSearches, priceHistory, runSearch } from "./flights/service.js";
 import { CABINS, ProviderError, SearchRequest, type FlightProvider, type ProviderInfo } from "./flights/types.js";
@@ -34,10 +35,12 @@ export interface AppDeps {
   provider: FlightProvider;
   /** Accesso Entra; nei test un'identità finta. Default: Entra se configurato. */
   identity?: IdentityProvider;
+  /** Accesso Keycloak; nei test un'identità finta. Default: Keycloak se configurato. */
+  keycloak?: IdentityProvider;
   logger?: boolean;
 }
 
-export async function buildApp({ config, db, provider, identity, logger = false }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, db, provider, identity, keycloak, logger = false }: AppDeps): Promise<FastifyInstance> {
   // X-Forwarded-* (IP del client, protocollo) solo se c'è davvero un proxy davanti: TRUST_PROXY=1
   const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy: config.trustProxy });
 
@@ -70,7 +73,14 @@ export async function buildApp({ config, db, provider, identity, logger = false 
     return reply.code(status).send({ detail: status >= 500 || !(err instanceof Error) ? "Errore interno" : err.message });
   });
 
-  await setupAuth(app, { config, db, identity: identity ?? (config.entra ? entraProvider(config.entra) : undefined) });
+  await setupAuth(app, {
+    config,
+    db,
+    identities: {
+      entra: identity ?? (config.entra ? entraProvider(config.entra) : undefined),
+      keycloak: keycloak ?? (config.keycloak ? keycloakProvider(config.keycloak) : undefined),
+    },
+  });
   await app.register(fastifyStatic, { root: PUBLIC_DIR, prefix: "/static/", index: false });
 
   const pages: Record<string, string> = { "/": "index.html", "/storico": "storico.html", "/preferiti": "preferiti.html" };
@@ -158,6 +168,21 @@ export async function buildApp({ config, db, provider, identity, logger = false 
     const s = await getSearch(db, actor, id.data, providerLabel);
     if (!s) return reply.code(404).send({ detail: "Ricerca non trovata" });
     return s;
+  });
+
+  // Filtri dei risultati: quali opzioni portano ancora ad almeno un volo (SAT con DPLL, flights/filters.ts).
+  // POST perché le scelte sono un oggetto JSON; non cambia nulla nel database.
+  app.post("/api/searches/:id/filters", async (req, reply) => {
+    const actor = actorOf(req);
+    const id = Uuid.safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(404).send({ detail: "Ricerca non trovata" });
+    const body = z
+      .object({ carriers: z.array(z.string().max(200)).max(200).nullable().default(null), bag: z.boolean().default(false), refund: z.boolean().default(false) })
+      .safeParse(req.body ?? {});
+    if (!body.success) return reply.code(400).send(badRequest(body.error));
+    const s = await getSearch(db, actor, id.data, providerLabel);
+    if (!s) return reply.code(404).send({ detail: "Ricerca non trovata" });
+    return filterOptions(s.offers, body.data);
   });
 
   app.get("/api/history", async (req, reply) => {

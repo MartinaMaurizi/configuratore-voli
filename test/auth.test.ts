@@ -1,7 +1,7 @@
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import type { IdentityProvider, PendingLogin } from "../src/auth/entra.js";
+import type { IdentityProvider, PendingLogin } from "../src/auth/oidc.js";
 import { localPath, profileFrom, roleFor, type Claims } from "../src/auth/profile.js";
 import { loadConfig } from "../src/config.js";
 import { openDb, type DbHandle } from "../src/db/client.js";
@@ -165,6 +165,9 @@ describe("login e visibilità delle ricerche", () => {
     const list = async (cookie: string, qs = "") => (await app.inject({ url: `/api/searches${qs}`, headers: { cookie } })).json().searches;
     expect((await list(anna)).map((s: { id: string }) => s.id)).toEqual([a.id]);
     expect((await app.inject({ url: `/api/searches/${b.id}`, headers: { cookie: anna } })).statusCode).toBe(404);
+    // anche i filtri: la ricerca di un altro non esiste
+    expect((await app.inject({ method: "POST", url: `/api/searches/${b.id}/filters`, headers: { cookie: anna }, payload: {} })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/api/searches/${b.id}/filters`, headers: { cookie: marta }, payload: {} })).statusCode).toBe(200);
 
     const all = await list(marta);
     expect(all.map((s: { id: string }) => s.id)).toEqual(expect.arrayContaining([a.id, b.id]));

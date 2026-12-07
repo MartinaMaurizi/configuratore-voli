@@ -93,10 +93,43 @@ services:
       # le copie sono raggiungibili solo da Caddy, che riscrive X-Forwarded-For: ci si può fidare
       TRUST_PROXY: "1"
       DATABASE_URL: *db-url
+      # l'app parla con Keycloak sulla rete interna; il browser lo vede su localhost:8180 (KEYCLOAK_ISSUER in .env)
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/voli
     deploy:
       replicas: ${APP_REPLICAS:-2}
     depends_on:
       migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  # Fornitore di identità OIDC per «Accedi con Keycloak». Il realm voli (client, ruoli, utenti di prova) si importa
+  # a ogni avvio da deploy/keycloak/realm-voli.json; segreti e password arrivano da .env (script deploy/keycloak/avvio.sh:
+  # senza segreti si ferma, invece di partire con i segnaposto come valori).
+  # Modalità di sviluppo (HTTP, database interno): per la produzione servono `start`, HTTPS e PostgreSQL.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: [ "/bin/bash", "/opt/keycloak/avvio.sh" ]
+    environment:
+      KC_HOSTNAME: http://localhost:8180
+      # token, chiavi e discovery anche dall'indirizzo interno (http://keycloak:8080), con lo stesso issuer
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
+      KEYCLOAK_APP_URL: ${PUBLIC_URL:-http://localhost:8090}
+      KC_PASSWORD_GIULIA: ${KC_PASSWORD_GIULIA:-}
+      KC_PASSWORD_PAOLO: ${KC_PASSWORD_PAOLO:-}
+      KC_PASSWORD_SARA: ${KC_PASSWORD_SARA:-}
+    volumes:
+      - ./deploy/keycloak/avvio.sh:/opt/keycloak/avvio.sh:ro
+      - ./deploy/keycloak/realm-voli.json:/opt/keycloak/data/import/realm-voli.json:ro
+    ports: [ "127.0.0.1:8180:8080" ]
+    healthcheck:
+      test: [ "CMD", "/bin/bash", "/opt/keycloak/avvio.sh", "pronto" ]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
     restart: unless-stopped
 
   lb:

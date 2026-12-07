@@ -1,8 +1,9 @@
 /**
  * Utenti e registro degli eventi di accesso.
  *
- * Due tipi di account nella stessa tabella, distinti dal `subject`:
+ * Tre tipi di account nella stessa tabella, distinti dal `subject`:
  *  - Entra ID: subject = `oid` del tenant; nome, email e ruolo arrivano dal token e si aggiornano a ogni accesso;
+ *  - Keycloak: subject = `keycloak:<sub>`; come Entra, il token è la fonte (ruoli del realm);
  *  - email e password: subject = `local:<email>`; il database è la fonte del ruolo (lo cambia `npm run user:add`).
  */
 import { and, count, eq, inArray, like, notInArray } from "drizzle-orm";
@@ -26,7 +27,7 @@ export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 export const localSubject = (email: string) => `local:${normalizeEmail(email)}`;
 const isLocal = (subject: string) => subject.startsWith("local:");
 
-async function saveEntraUser(db: Db, p: Profile): Promise<Actor> {
+async function saveExternalUser(db: Db, p: Profile): Promise<Actor> {
   const now = new Date();
   const [row] = await db
     .insert(users)
@@ -49,7 +50,7 @@ async function touchLocalUser(db: Db, subject: string): Promise<Actor | null> {
 
 /**
  * Dal profilo in sessione all'utente del database. Tiene il risultato in memoria per un minuto (una pagina con dieci
- * chiamate non scrive dieci volte); se il profilo Entra cambia, salva subito. Con `fresh` (al login) rilegge sempre:
+ * chiamate non scrive dieci volte); se il profilo Entra o Keycloak cambia, salva subito. Con `fresh` (al login) rilegge sempre:
  * un cambio di ruolo di un account locale vale dal login successivo o, a sessione aperta, entro un minuto.
  */
 export function actorLookup(db: Db, ttlMs = 60_000) {
@@ -58,7 +59,7 @@ export function actorLookup(db: Db, ttlMs = 60_000) {
     const hit = opts.fresh ? undefined : recent.get(p.subject);
     const same = hit && (isLocal(p.subject) || (hit.actor.email === p.email && hit.actor.name === p.name && hit.actor.role === p.role));
     if (hit && same && hit.until > Date.now()) return hit.actor;
-    const actor = isLocal(p.subject) ? await touchLocalUser(db, p.subject) : await saveEntraUser(db, p);
+    const actor = isLocal(p.subject) ? await touchLocalUser(db, p.subject) : await saveExternalUser(db, p);
     if (actor) recent.set(p.subject, { actor, until: Date.now() + ttlMs });
     else recent.delete(p.subject);
     return actor;

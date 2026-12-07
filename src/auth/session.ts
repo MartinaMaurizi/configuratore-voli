@@ -1,14 +1,16 @@
 /**
  * Sessione e rotte di accesso.
  *
- *   GET  /auth/login?next=/storico   → pagina di accesso (Microsoft e/o email e password);
- *                                      con solo Entra configurato porta subito a Microsoft
+ *   GET  /auth/login?next=/storico   → pagina di accesso (Microsoft, Keycloak e/o email e password);
+ *                                      con un solo fornitore esterno e niente password porta subito lì
  *   GET  /auth/entra?next=…          → redirect a Entra ID
  *   GET  /auth/callback              → ritorno da Entra: verifica il codice, salva il profilo nel cookie
+ *   GET  /auth/keycloak?next=…       → redirect a Keycloak (realm voli)
+ *   GET  /auth/keycloak/callback     → ritorno da Keycloak
  *   POST /auth/password/login        → { email, password, next } con email e password
  *   POST /auth/password/register     → { name, email, password, next } nuovo account (se LOCAL_SIGNUP=1)
  *   GET  /auth/options               → metodi di accesso attivi (per la pagina)
- *   GET  /auth/logout                → cancella il cookie
+ *   GET  /auth/logout                → cancella il cookie; se l'accesso era con Keycloak, chiude anche la sua sessione
  *   GET  /api/me                     → chi è collegato
  *
  * La sessione è un cookie cifrato e firmato (@fastify/secure-session): nessuna tabella delle sessioni.
@@ -22,16 +24,20 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Config } from "../config.js";
 import type { Db } from "../db/client.js";
-import type { IdentityProvider, PendingLogin } from "./entra.js";
+import { claimsOf, type IdentityProvider, type IdpName, type PendingLogin } from "./oidc.js";
 import { attemptLimiter } from "./attempts.js";
 import { decoyHash, hashPassword, passwordProblem, PASSWORD_MAX, verifyPassword } from "./password.js";
-import { LoginRefused, localPath, profileFrom, type Profile } from "./profile.js";
+import { LoginRefused, localPath, profileFrom, profileFromKeycloak, type Claims, type Profile } from "./profile.js";
 import { actorLookup, audit, createLocalAccount, findLocalAccount, normalizeEmail, seesAll, type Actor } from "./users.js";
 
 declare module "@fastify/secure-session" {
   interface SessionData {
     profile: Profile;
     pending: PendingLogin;
+    /** con quale fornitore esterno si è entrati (per l'uscita) */
+    idp: IdpName;
+    /** id_token di Keycloak: all'uscita gli si chiede di chiudere la sua sessione senza pagina di conferma */
+    idToken: string;
   }
 }
 declare module "fastify" {
@@ -103,8 +109,14 @@ function fieldErrors(err: z.ZodError) {
   return new HttpError(400, "Controlla i campi", { errors: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })) });
 }
 
-export async function setupAuth(app: FastifyInstance, opts: { config: Config; db: Db; identity: IdentityProvider | undefined }) {
-  const { config, db, identity } = opts;
+export interface Identities {
+  entra?: IdentityProvider | undefined;
+  keycloak?: IdentityProvider | undefined;
+}
+
+export async function setupAuth(app: FastifyInstance, opts: { config: Config; db: Db; identities: Identities }) {
+  const { config, db } = opts;
+  const { entra: identity, keycloak } = opts.identities;
   const limiter = attemptLimiter(db);
   const loginPage = readFileSync(path.join(PUBLIC_DIR, "accedi.html"), "utf8");
 
@@ -126,6 +138,9 @@ export async function setupAuth(app: FastifyInstance, opts: { config: Config; db
   /** Accesso riuscito (qualsiasi metodo): profilo nel cookie e riga nell'audit. */
   async function signIn(req: FastifyRequest, profile: Profile, action: string): Promise<Actor> {
     req.session.set("profile", profile);
+    // un accesso nuovo dimentica il fornitore di quello prima (lo reimposta chi entra con OIDC)
+    req.session.set("idp", undefined);
+    req.session.set("idToken", undefined);
     const actor = await toActor(profile, { fresh: true });
     if (!actor) throw new HttpError(500, "Accesso non riuscito");
     await audit(db, actor.id, action, { email: profile.email, role: actor.role });
@@ -133,52 +148,76 @@ export async function setupAuth(app: FastifyInstance, opts: { config: Config; db
   }
 
   // ── pagina di accesso ──
-  app.get("/auth/options", async () => ({ entra: !!identity, password: config.localAuth, signup: config.localSignup }));
+  app.get("/auth/options", async () => ({ entra: !!identity, keycloak: !!keycloak, password: config.localAuth, signup: config.localSignup }));
 
   app.get("/auth/login", async (req, reply) => {
     const returnTo = localPath((req.query as { next?: unknown }).next);
     if (config.devAuthBypass || req.actor) return reply.redirect(returnTo ?? "/");
-    if (config.localAuth) return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(loginPage);
-    return reply.redirect(`/auth/entra${returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""}`);
+    const external = [identity && "/auth/entra", keycloak && "/auth/keycloak"].filter((x): x is string => !!x);
+    if (config.localAuth || external.length !== 1) return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(loginPage);
+    return reply.redirect(`${external[0]}${returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""}`);
   });
+
+  /**
+   * Andata e ritorno con un fornitore OIDC (Entra o Keycloak): stesso flusso, cambiano solo indirizzi e regole del
+   * profilo. Lo `state` e il PKCE stanno nel cookie cifrato; il codice vale una volta sola.
+   */
+  function oidcRoutes(idp: IdpName, provider: IdentityProvider | undefined, paths: { start: string; callback: string }, label: string,
+    toProfile: (c: Claims, req: FastifyRequest) => Profile) {
+    app.get(paths.start, async (req, reply) => {
+      if (!provider) throw new HttpError(404, `Accesso con ${label} non configurato`);
+      const returnTo = localPath((req.query as { next?: unknown }).next);
+      let started;
+      try {
+        started = await provider.start(`${baseUrl(req, config)}${paths.callback}`, returnTo);
+      } catch (err) {
+        req.log.error({ err }, `${label} non raggiungibile`);
+        throw new HttpError(503, `${label} non risponde: riprova tra poco.`);
+      }
+      req.session.set("pending", { ...started.pending, idp });
+      return reply.redirect(started.redirectTo.toString());
+    });
+
+    app.get(paths.callback, async (req, reply) => {
+      if (config.devAuthBypass) return reply.redirect("/");
+      if (!provider) throw new HttpError(404, `Accesso con ${label} non configurato`);
+      const pending = req.session.get("pending");
+      req.session.set("pending", undefined); // un codice si usa una volta sola
+      if (!pending || (pending.idp ?? "entra") !== idp) throw new HttpError(400, "Login scaduto o non avviato da qui: riprova ad accedere");
+
+      let result;
+      try {
+        result = claimsOf(await provider.finish(new URL(req.url, baseUrl(req, config)), pending));
+      } catch (err) {
+        req.log.warn({ err }, `risposta di ${label} non valida`);
+        throw new HttpError(400, "Accesso non riuscito: riprova");
+      }
+      const claims = result.claims;
+
+      let profile: Profile;
+      try {
+        profile = toProfile(claims, req);
+      } catch (err) {
+        if (!(err instanceof LoginRefused)) throw err;
+        await audit(db, null, "login.denied", { idp, who: claims.preferred_username ?? claims.email ?? claims.oid ?? claims.sub, reason: err.message });
+        throw new HttpError(403, err.message);
+      }
+      await signIn(req, profile, idp === "entra" ? "login" : `login.${idp}`);
+      req.session.set("idp", idp);
+      if (idp === "keycloak" && result.idToken) req.session.set("idToken", result.idToken);
+      return reply.redirect(pending.returnTo ?? "/");
+    });
+  }
 
   // ── Entra ID ──
-  app.get("/auth/entra", async (req, reply) => {
-    if (!identity) throw new HttpError(404, "Accesso con Microsoft non configurato");
-    const returnTo = localPath((req.query as { next?: unknown }).next);
-    const { redirectTo, pending } = await identity.start(`${baseUrl(req, config)}/auth/callback`, returnTo);
-    req.session.set("pending", pending);
-    return reply.redirect(redirectTo.toString());
-  });
+  oidcRoutes("entra", identity, { start: "/auth/entra", callback: "/auth/callback" }, "Microsoft", (claims, req) =>
+    profileFrom(claims, config, (email) => req.log.warn({ email }, "token senza gruppi (troppi gruppi): profilo user; usare gli App Roles")),
+  );
 
-  app.get("/auth/callback", async (req, reply) => {
-    if (config.devAuthBypass) return reply.redirect("/");
-    if (!identity) throw new HttpError(404, "Accesso con Microsoft non configurato");
-    const pending = req.session.get("pending");
-    req.session.set("pending", undefined); // un codice si usa una volta sola
-    if (!pending) throw new HttpError(400, "Login scaduto o non avviato da qui: riprova ad accedere");
-
-    let claims;
-    try {
-      claims = await identity.finish(new URL(req.url, baseUrl(req, config)), pending);
-    } catch (err) {
-      req.log.warn({ err }, "risposta di Entra non valida");
-      throw new HttpError(400, "Accesso non riuscito: riprova");
-    }
-
-    let profile: Profile;
-    try {
-      profile = profileFrom(claims, config, (email) =>
-        req.log.warn({ email }, "token senza gruppi (troppi gruppi): profilo user; usare gli App Roles"),
-      );
-    } catch (err) {
-      if (!(err instanceof LoginRefused)) throw err;
-      await audit(db, null, "login.denied", { who: claims.preferred_username ?? claims.email ?? claims.oid ?? claims.sub, reason: err.message });
-      throw new HttpError(403, err.message);
-    }
-    await signIn(req, profile, "login");
-    return reply.redirect(pending.returnTo ?? "/");
-  });
+  // ── Keycloak ──
+  oidcRoutes("keycloak", keycloak, { start: "/auth/keycloak", callback: "/auth/keycloak/callback" }, "Keycloak", (claims) =>
+    profileFromKeycloak(claims, config.adminUsers),
+  );
 
   // ── email e password ──
   app.post("/auth/password/login", async (req) => {
@@ -226,9 +265,22 @@ export async function setupAuth(app: FastifyInstance, opts: { config: Config; db
 
   // ── uscita ──
   app.get("/auth/logout", async (req, reply) => {
+    const idp = req.session.get("idp");
+    const idToken = req.session.get("idToken");
     req.session.delete();
     // con l'utente di sviluppo non c'è un vero "fuori": si torna alla home
-    return reply.redirect(config.devAuthBypass ? "/" : "/auth/uscito");
+    if (config.devAuthBypass) return reply.redirect("/");
+    // Keycloak: si chiude anche la sua sessione (SSO), altrimenti il prossimo «Accedi con Keycloak» rientrerebbe
+    // senza chiedere la password; poi Keycloak riporta alla pagina «Sei uscito»
+    if (idp === "keycloak" && keycloak?.logoutUrl) {
+      try {
+        const url = await keycloak.logoutUrl(`${baseUrl(req, config)}/auth/uscito`, idToken);
+        if (url) return reply.redirect(url.toString());
+      } catch (err) {
+        req.log.warn({ err }, "uscita da Keycloak non riuscita: chiusa solo la sessione dell'app");
+      }
+    }
+    return reply.redirect("/auth/uscito");
   });
 
   // pagina fissa, senza redirect automatico: altrimenti Entra rifarebbe subito l'accesso

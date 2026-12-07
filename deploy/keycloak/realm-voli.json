@@ -1,0 +1,101 @@
+{
+  "realm": "voli",
+  "displayName": "Configuratore voli",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "passwordPolicy": "length(12) and notUsername and notEmail",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["it", "en"],
+  "defaultLocale": "it",
+  "roles": {
+    "realm": [
+      { "name": "manager", "description": "Vede le ricerche di tutti" },
+      { "name": "admin", "description": "Amministratore del configuratore voli" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "configuratore-voli",
+      "name": "Configuratore voli",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "redirectUris": ["${KEYCLOAK_APP_URL}/auth/keycloak/callback"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${KEYCLOAK_APP_URL}/auth/uscito"
+      },
+      "protocolMappers": [
+        {
+          "name": "ruoli del realm",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "giulia",
+      "email": "giulia@example.com",
+      "emailVerified": true,
+      "firstName": "Giulia",
+      "lastName": "Bianchi",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "${KC_PASSWORD_GIULIA}", "temporary": false }]
+    },
+    {
+      "username": "paolo",
+      "email": "paolo@example.com",
+      "emailVerified": true,
+      "firstName": "Paolo",
+      "lastName": "Verdi",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "${KC_PASSWORD_PAOLO}", "temporary": false }],
+      "realmRoles": ["manager"]
+    },
+    {
+      "username": "sara",
+      "email": "sara@example.com",
+      "emailVerified": true,
+      "firstName": "Sara",
+      "lastName": "Neri",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "${KC_PASSWORD_SARA}", "temporary": false }],
+      "realmRoles": ["admin"]
+    }
+  ]
+}

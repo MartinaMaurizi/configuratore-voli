@@ -10,13 +10,14 @@ frontend senza framework, accesso con **email e password** o **Microsoft Entra I
 - **Ricerca**: solo andata o andata e ritorno, passeggeri, classe, numero massimo di scali; aeroporti con suggerimenti
   mentre si scrive, date da un calendario.
 - **Risultati**: ordinati per migliore, prezzo, durata o orario; filtri per compagnia, bagaglio in stiva e
-  rimborsabilità; etichette *Migliore*, *Più economico*, *Più veloce*; dettaglio di voli e scali.
+  rimborsabilità, che si spengono quando porterebbero a zero voli (solver SAT con DPLL, sotto); etichette
+  *Migliore*, *Più economico*, *Più veloce*; dettaglio di voli e scali.
 - **Confronto**: fino a 4 voli affiancati, con il valore migliore evidenziato riga per riga.
 - **Storico**: ogni ricerca (anche fallita) è salvata con le sue offerte e si riapre con `/?s=<id>`; per una tratta,
   l'andamento del prezzo minimo.
 - **Preferiti**: la ☆ su un risultato salva il volo nella pagina `/preferiti`, con il prezzo del momento della ricerca.
   Sono privati: ognuno vede e toglie solo i propri, anche *manager* e *admin*.
-- **Accesso**: email e password (password salvate come hash scrypt) e/o Microsoft Entra ID; un *user* vede le
+- **Accesso**: email e password (password salvate come hash scrypt), Keycloak e/o Microsoft Entra ID; un *user* vede le
   proprie ricerche, *manager* e *admin* quelle di tutti.
 
 «Migliore» = indice 60% prezzo, 30% durata, 10% scali, normalizzati sulle offerte della stessa ricerca
@@ -166,6 +167,52 @@ l'inventario).
 - Con PGlite il database regge un solo processo: questi comandi si rifiutano di partire se il server è acceso.
 - Accessi riusciti, falliti e registrazioni finiscono in `audit_events`.
 
+## Filtri come configuratore: SAT con DPLL
+
+Dopo ogni scelta nei filtri (compagnie, bagaglio in stiva, rimborsabile) la pagina chiede a
+`POST /api/searches/:id/filters` quali opzioni degli altri filtri portano ancora ad almeno un volo; le altre si
+spengono con il motivo («nessun volo con gli altri filtri», o «non disponibile» se il fornitore non dà il dato).
+
+Il server traduce i voli della ricerca in una formula logica in forma normale congiuntiva (`src/flights/filters.ts`)
+e la risolve con DPLL (`src/flights/sat/dpll.ts`, senza librerie): propagazione unitaria, letterali puri, scelta e
+ritorno indietro.
+
+- variabili: `volo:i` (il volo scelto), `bagaglio`, `rimborsabile`, `compagnia:<nome>`;
+- clausole: almeno un volo (`volo:1 ∨ … ∨ volo:n`) e, per ogni volo, le sue caratteristiche
+  (`volo:i → bagaglio` oppure `volo:i → ¬bagaglio`, `volo:i → compagnia:<sua>`, `volo:i → ¬compagnia:<altre>`);
+- un'opzione *x* è disponibile se `F ∧ filtri degli altri gruppi ∧ x` è soddisfacibile; la soluzione indica anche
+  un volo che rispetta i filtri.
+
+Con poche decine di voli basterebbe guardarli uno per uno: i test (`test/dpll.test.ts`) confrontano il solver con
+la ricerca esaustiva su 500 formule 3-SAT casuali e con il controllo diretto su 300 ricerche casuali. Il modello regge
+anche vincoli che legano più scelte (andata e ritorno con la stessa compagnia, scali minimi…), dove l'elenco dei casi
+esplode. Passando il mouse sul numero dei voli si vedono variabili, clausole, scelte e ritorni indietro del solver.
+
+## Accesso con Keycloak
+
+Keycloak 26 gira in docker compose (`keycloak`, http://localhost:8180) col realm **voli** importato a ogni avvio da
+`deploy/keycloak/realm-voli.json`: client confidenziale `configuratore-voli` (solo *authorization code* con PKCE S256,
+redirect URI e indirizzo di ritorno dopo l'uscita esatti), ruoli `manager` e `admin`, protezione dai tentativi a
+forza bruta, password di almeno 12 caratteri, registrazione chiusa. Segreto del client, password della console e
+degli utenti di prova stanno solo in `.env` (segnaposto `${…}` nel realm; senza, Keycloak non parte).
+
+| Utente di prova | Ruolo nel realm | Profilo nell'app |
+|---|---|---|
+| giulia@example.com | — | user |
+| paolo@example.com | `manager` | manager |
+| sara@example.com | `admin` | admin |
+
+- L'app scarica la configurazione dall'indirizzo interno (`KEYCLOAK_INTERNAL_URL=http://keycloak:8080/realms/voli`)
+  e accetta solo token con l'issuer che vede il browser (`KEYCLOAK_ISSUER=http://localhost:8180/realms/voli`).
+- Il ruolo viene dai ruoli del realm (claim `roles` dell'id_token, mapper nel realm); `ADMIN_USERS` vale anche qui.
+  Serve un'email verificata. Account separati da quelli con password e da Entra (`subject` = `keycloak:<sub>`).
+- **Uscita**: `/auth/logout` chiude la sessione dell'app e quella di Keycloak (*RP-initiated logout* con
+  `id_token_hint`), poi torna su «Sei uscito»: il prossimo «Accedi con Keycloak» chiede di nuovo la password.
+- HTTP senza TLS solo con Keycloak su `localhost` (l'app non parte altrimenti); `start-dev` con database interno:
+  per la produzione servono `start`, HTTPS e PostgreSQL.
+
+Console di amministrazione: http://localhost:8180/admin (utente `admin`, password `KEYCLOAK_ADMIN_PASSWORD`).
+
 ## Accesso con Entra ID
 
 Flusso *authorization code* con PKCE (`openid-client`); la sessione è un cookie cifrato e firmato
@@ -199,10 +246,11 @@ con un `PUBLIC_URL` pubblico.
 src/
   server.ts, app.ts, config.ts    avvio, rotte delle pagine e delle API, variabili d'ambiente
   auth/                           session.ts (cookie e rotte), password.ts (hash), attempts.ts (tentativi), users.ts,
-                                  entra.ts (OIDC), profile.ts (profilo dai claim Entra)
+                                  oidc.ts (OIDC: Entra e Keycloak), profile.ts (profilo dai claim)
 scripts/user-add.ts               crea o aggiorna un account con email e password
   db/                             schema.ts (users, audit_events, searches, offers), client.ts (PostgreSQL o PGlite)
-  flights/                        types.ts, providers/ (mock, serpapi, duffel), compare.ts, service.ts, airports.ts
+  flights/                        types.ts, providers/ (mock, serpapi, duffel), compare.ts, service.ts, airports.ts,
+                                  filters.ts (filtri come SAT), sat/dpll.ts (solver DPLL)
 public/
   index.html, storico.html        pagine
   accedi.html, accedi.js          pagina di accesso e registrazione
@@ -211,6 +259,7 @@ public/
   ui/ui.js, ui/app.css            kit dell'interfaccia: finestre, menu a tendina, suggerimenti; tema chiaro e scuro
 drizzle/                          migrazioni SQL (npm run db:generate dopo aver cambiato lo schema; npm run db:migrate)
 deploy/                           caddy/ (immagine e Caddyfile del bilanciatore), haproxy.cfg (connessioni al primario),
+                                  keycloak/ (realm voli e avvio),
                                   patroni/ (immagine PostgreSQL + Patroni), failover-demo.sh
 .github/                          workflows ci, security, release; dependabot.yml
 docs/sicurezza/                   inventario CPE, vulnerabilità e piano
@@ -227,12 +276,14 @@ tastiera. La Content Security Policy ammette solo script e stili dai file dell'a
 | GET | `/auth/login`, `/auth/logout` | pagina di accesso, uscita |
 | POST | `/auth/password/login`, `/auth/password/register` | email e password |
 | GET | `/auth/entra`, `/auth/callback` | accesso con Microsoft |
+| GET | `/auth/keycloak`, `/auth/keycloak/callback` | accesso con Keycloak |
 | GET | `/api/me` | utente collegato |
 | GET | `/api/provider` | fornitore attivo |
 | GET | `/api/airports?q=roma` | suggerimenti aeroporti |
 | POST | `/api/searches` | esegue e salva una ricerca |
 | GET | `/api/searches?origin=&destination=&limit=&mine=1` | storico |
 | GET | `/api/searches/:id` | una ricerca con le sue offerte |
+| POST | `/api/searches/:id/filters` | `{ carriers, bag, refund }` → opzioni dei filtri ancora possibili (DPLL) |
 | GET | `/api/history?origin=&destination=&cabin=` | prezzo minimo per data di partenza e giorno di ricerca |
 | GET | `/api/favorites?searchId=` | i propri preferiti (di una ricerca, con `searchId`) |
 | POST | `/api/favorites` | `{ searchId, offerId }` salva un volo visibile all'utente (201 nuovo, 200 già salvato) |

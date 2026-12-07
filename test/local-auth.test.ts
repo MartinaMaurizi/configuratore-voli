@@ -46,7 +46,7 @@ describe("accesso con email e password", () => {
     const page = await app.inject("/auth/login?next=%2Fstorico");
     expect(page.statusCode).toBe(200);
     expect(page.body).toContain('id="login-form"');
-    expect((await app.inject("/auth/options")).json()).toEqual({ entra: false, password: true, signup: true });
+    expect((await app.inject("/auth/options")).json()).toEqual({ entra: false, keycloak: false, password: true, signup: true });
     expect((await app.inject("/auth/entra")).statusCode).toBe(404);
   });
 
@@ -142,7 +142,7 @@ describe("registrazione disattivata", () => {
     const closed = await buildApp({ config: loadConfig({ APP_SECRET: "segreto-di-test-lungo-almeno-trentadue-caratteri", LOCAL_AUTH: "1", PUBLIC_URL: ORIGIN }), db: handle.db, provider: createMockProvider() });
     const r = await closed.inject({ method: "POST", url: "/auth/password/register", payload: { name: "X", email: "x@example.com", password: "una-password-sicura" }, headers: { origin: ORIGIN } });
     expect(r.statusCode).toBe(404);
-    expect((await closed.inject("/auth/options")).json()).toEqual({ entra: false, password: true, signup: false });
+    expect((await closed.inject("/auth/options")).json()).toEqual({ entra: false, keycloak: false, password: true, signup: false });
     await closed.close();
   });
 

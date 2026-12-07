@@ -40,6 +40,7 @@ CPE 2.3 come generate da Syft; per i prodotti registrati nel dizionario NVD è i
 | Alta affidabilità | Patroni | 4.1.5 | `cpe:2.3:a:alexander_kukushkin\,_polina_bungina_project:python-patroni:4.1.5:*:*:*:*:*:*:*` |
 | Driver Python | psycopg2-binary | 2.9.13 | `cpe:2.3:a:federico_di_gregorio_project:python-psycopg2-binary:2.9.13:*:*:*:*:*:*:*` |
 | Coordinamento | etcd | 3.6.16 | `cpe:2.3:a:etcd:server\/v3:v3.6.16:*:*:*:*:*:*:*` |
+| Identità (OIDC) | Keycloak | 26.8.2 | `cpe:2.3:a:redhat:keycloak:26.8.2:*:*:*:*:*:*:*` (aggiunto il 07/12/2026: vulnerabilità dalla pipeline Security, matrice `keycloak`) |
 | Bilanciatore DB | HAProxy | 3.2.27 | `cpe:2.3:a:haproxy:haproxy:3.2.27:*:*:*:*:*:*:*` |
 | Bilanciatore app | Caddy | 2.11.9 | `cpe:2.3:a:caddyserver:caddy\/v2:v2.11.9:*:*:*:*:*:*:*` |
 | Sistema operativo | Debian (app, PostgreSQL) | 12 bookworm | pacchetti `deb` (89 nell'app, 174 in PostgreSQL) |

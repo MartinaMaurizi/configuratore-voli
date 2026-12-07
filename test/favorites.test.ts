@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import type { IdentityProvider, PendingLogin } from "../src/auth/entra.js";
+import type { IdentityProvider, PendingLogin } from "../src/auth/oidc.js";
 import type { Claims } from "../src/auth/profile.js";
 import { loadConfig } from "../src/config.js";
 import { openDb, type DbHandle } from "../src/db/client.js";
