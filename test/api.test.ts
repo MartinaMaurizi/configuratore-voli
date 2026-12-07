@@ -111,4 +111,22 @@ describe("API", () => {
     expect((await app.inject("/api/searches/00000000-0000-0000-0000-000000000000")).statusCode).toBe(404);
     expect((await app.inject("/api/searches/nope")).statusCode).toBe(404);
   });
+  it("filtri: il solver dice quali opzioni portano ancora a dei voli", async () => {
+    const res = (await search({ origin: "FCO", destination: "LHR", departDate: "2027-04-02" })).json();
+    const filters = (body: object) => app.inject({ method: "POST", url: `/api/searches/${res.id}/filters`, payload: body });
+    const all = await filters({});
+    expect(all.statusCode).toBe(200);
+    const r = all.json();
+    expect(r.matching).toBe(res.offers.length);
+    expect(r.carriers.length).toBe(new Set(res.offers.map((o: { carrierName: string }) => o.carrierName)).size);
+    expect(r.stats.clauses).toBeGreaterThan(res.offers.length);
+    // con una sola compagnia, gli altri filtri seguono i suoi voli
+    const one = r.carriers[0].name;
+    const mine = res.offers.filter((o: { carrierName: string }) => o.carrierName === one);
+    const f = (await filters({ carriers: [one] })).json();
+    expect(f.matching).toBe(mine.length);
+    expect(f.bag.available).toBe(mine.some((o: { baggage: { checked: number | null } }) => (o.baggage.checked ?? 0) > 0));
+    expect((await filters({ bag: "sì" })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: "/api/searches/00000000-0000-0000-0000-000000000000/filters", payload: {} })).statusCode).toBe(404);
+  });
 });

@@ -83,24 +83,36 @@ function show(res){
 }
 
 /**
- * Filtri che dipendono da dati che non tutti i fornitori danno (Google Flights non indica bagaglio né rimborsabilità):
- * se nessun volo della ricerca ha il dato, il filtro si disattiva invece di nascondere tutti i voli.
+ * Filtri come configuratore: dopo ogni scelta il server chiede a un solver SAT (DPLL, src/flights/filters.ts) quali
+ * opzioni degli altri filtri portano ancora ad almeno un volo; quelle che darebbero zero risultati si spengono.
+ * Un filtro già acceso resta sempre attivo, così si può togliere. Se il fornitore non dà il dato, lo si dice.
  */
-function filterAvailability(){
-  const offers=current.offers;
-  const set=(id,available,why)=>{
+let options=null, optionsSeq=0;
+async function filterAvailability(){
+  if(!current) return;
+  const seq=++optionsSeq, names=[...new Set(current.offers.map(o=>o.carrierName))];
+  const body={carriers:view.hiddenCarriers.size?names.filter(n=>!view.hiddenCarriers.has(n)):null, bag:view.bag, refund:view.refund};
+  let r;
+  try{ r=await UI.api(`/api/searches/${encodeURIComponent(current.id)}/filters`,{method:"POST",body}); }
+  catch(ex){ VF.loginIfExpired(ex); return; } // senza risposta i filtri restano tutti utilizzabili
+  if(seq!==optionsSeq) return; // nel frattempo è cambiato qualcosa: vale la risposta più recente
+  options=r;
+  let again=false;
+  const set=(id,key,opt,missing,empty)=>{
     const cb=$(id), label=cb.closest("label"), note=label.querySelector(".na");
-    cb.disabled=!available;
-    if(!available) cb.checked=false;
-    label.classList.toggle("disabled",!available);
-    if(available){ delete label.dataset.tip; note?.remove(); }
-    else { label.dataset.tip=why; if(!note) label.insertAdjacentHTML("beforeend",' <span class="na">· non disponibile</span>'); }
+    // dato che il fornitore non dà (nuova ricerca con il filtro rimasto acceso): il filtro si toglie
+    if(!opt.known&&view[key]){ view[key]=false; cb.checked=false; render(); again=true; }
+    const off=!opt.available&&!view[key];
+    cb.disabled=off; label.classList.toggle("disabled",off);
+    if(!off){ delete label.dataset.tip; note?.remove(); return; }
+    label.dataset.tip=opt.known?empty:missing;
+    const text=opt.known?" · nessun volo con gli altri filtri":" · non disponibile";
+    if(note) note.textContent=text; else label.insertAdjacentHTML("beforeend",`<span class="na">${esc(text)}</span>`);
   };
-  const bag=offers.some(o=>o.baggage.checked!=null), refund=offers.some(o=>o.refundable!=null);
-  set("f-bag",bag,"Il fornitore dei voli non indica il bagaglio in stiva per questi risultati.");
-  set("f-refund",refund,"Il fornitore dei voli non indica se queste tariffe sono rimborsabili.");
-  if(!bag) view.bag=false;
-  if(!refund) view.refund=false;
+  set("f-bag","bag",r.bag,"Il fornitore dei voli non indica il bagaglio in stiva per questi risultati.","Con i filtri scelti nessun volo ha il bagaglio in stiva.");
+  set("f-refund","refund",r.refund,"Il fornitore dei voli non indica se queste tariffe sono rimborsabili.","Con i filtri scelti nessun volo ha una tariffa rimborsabile.");
+  $("res-count").dataset.tip=`Filtri verificati da un solver SAT (DPLL): ${r.stats.variables} variabili, ${r.stats.clauses} clausole, ${r.stats.decisions} scelte, ${r.stats.conflicts} ritorni indietro.`;
+  if(again) filterAvailability(); // gli altri filtri vanno ricalcolati senza quello tolto
 }
 const pax=r=>{ const p=[`${r.adults} ${r.adults===1?"adulto":"adulti"}`]; if(r.children) p.push(`${r.children} ${r.children===1?"bambino":"bambini"}`); return p.join(", "); };
 
@@ -202,18 +214,19 @@ async function toggleFav(offerId,btn){
 
 // ───────────── ordinamento e filtri ─────────────
 VF.seg($("sort"),v=>{ view.sort=v; render(); });
-$("f-bag").addEventListener("change",e=>{ view.bag=e.target.checked; render(); });
-$("f-refund").addEventListener("change",e=>{ view.refund=e.target.checked; render(); });
+$("f-bag").addEventListener("change",e=>{ view.bag=e.target.checked; render(); filterAvailability(); });
+$("f-refund").addEventListener("change",e=>{ view.refund=e.target.checked; render(); filterAvailability(); });
 $("carrier-filter").addEventListener("click",async()=>{
   if(!current) return;
   const names=[...new Set(current.offers.map(o=>o.carrierName))].sort((a,b)=>a.localeCompare(b,"it"));
   const body=document.createElement("div");
-  body.innerHTML=`<p>Mostra solo i voli di queste compagnie.</p><div class="stack">${names.map((n,i)=>`<label class="check"><input type="checkbox" data-n="${i}" ${view.hiddenCarriers.has(n)?"":"checked"}> ${esc(n)}</label>`).join("")}</div>`;
+  body.innerHTML=`<p>Mostra solo i voli di queste compagnie.</p><div class="carrier-list">${names.map((n,i)=>{ const none=options&&options.carriers.some(c=>c.name===n&&!c.available); return `<label class="check"><input type="checkbox" data-n="${i}" ${view.hiddenCarriers.has(n)?"":"checked"}> ${esc(n)}${none?' <span class="na muted">· nessun volo con gli altri filtri</span>':""}</label>`; }).join("")}</div>`;
   const ok=await UI.modal({title:"Compagnie", body, actions:[{label:"Annulla",value:false},{label:"Applica",value:true,primary:true}]});
   if(ok!==true) return;
   view.hiddenCarriers=new Set(names.filter((_,i)=>!body.querySelector(`[data-n="${i}"]`).checked));
   $("carrier-filter").textContent=view.hiddenCarriers.size?`Compagnie (${names.length-view.hiddenCarriers.size} di ${names.length})`:"Compagnie";
   render();
+  filterAvailability();
 });
 
 // ───────────── confronto ─────────────

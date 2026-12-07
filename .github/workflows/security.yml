@@ -73,6 +73,7 @@ jobs:
           - { nome: caddy, contesto: deploy/caddy }
           - { nome: haproxy, contesto: deploy/haproxy }
           - { nome: etcd, servizio: etcd1 }
+          - { nome: keycloak, servizio: keycloak }
     env:
       IMMAGINE: scansione/${{ matrix.nome }}:ci
     steps:

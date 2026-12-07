@@ -48,6 +48,13 @@ const Env = z.object({
   ENTRA_ADMIN_GROUP: optionalStr,
   ENTRA_MANAGER_GROUP: optionalStr,
   ADMIN_USERS: csv,
+  // ── accesso con Keycloak (realm `voli`, deploy/keycloak) ──
+  /** issuer del realm come lo vede il browser, es. http://localhost:8180/realms/voli */
+  KEYCLOAK_ISSUER: optionalStr,
+  /** indirizzo del realm raggiungibile dall'app, se diverso (in docker compose: http://keycloak:8080/realms/voli) */
+  KEYCLOAK_INTERNAL_URL: optionalStr,
+  KEYCLOAK_CLIENT_ID: optionalStr,
+  KEYCLOAK_CLIENT_SECRET: optionalStr,
   // ── accesso con email e password ──
   /** attiva il login con email e password (account nella tabella users) */
   LOCAL_AUTH: flag,
@@ -63,6 +70,15 @@ export interface EntraConfig {
   tenantId: string;
   clientId: string;
   clientSecret: string;
+}
+
+export interface KeycloakConfig {
+  issuer: string;
+  internalUrl: string | undefined;
+  clientId: string;
+  clientSecret: string;
+  /** HTTP senza TLS: solo con Keycloak sulla stessa macchina */
+  allowHttp: boolean;
 }
 
 /** Utente fittizio di sviluppo: stessa forma del profilo che arriva da Entra. */
@@ -88,6 +104,7 @@ export interface Config {
   appSecret: string;
   publicUrl: string | undefined;
   entra: EntraConfig | undefined;
+  keycloak: KeycloakConfig | undefined;
   requiredGroup: string | undefined;
   adminGroup: string | undefined;
   managerGroup: string | undefined;
@@ -111,6 +128,27 @@ function isLocalUrl(url: string | undefined): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost") || host.endsWith(".local");
 }
 
+/** Keycloak: tutte e tre le variabili o nessuna; HTTP solo se Keycloak gira sulla stessa macchina. */
+function keycloakFrom(e: z.output<typeof Env>): KeycloakConfig | undefined {
+  const set = [e.KEYCLOAK_ISSUER, e.KEYCLOAK_CLIENT_ID, e.KEYCLOAK_CLIENT_SECRET];
+  // KEYCLOAK_INTERNAL_URL da solo (lo imposta docker compose) non attiva nulla
+  if (set.every((v) => !v)) return undefined;
+  if (!set.every(Boolean)) throw new Error("Keycloak: servono KEYCLOAK_ISSUER, KEYCLOAK_CLIENT_ID e KEYCLOAK_CLIENT_SECRET");
+  const issuer = e.KEYCLOAK_ISSUER!.replace(/\/+$/, "");
+  if (!URL.canParse(issuer) || !/^https?:$/.test(new URL(issuer).protocol)) throw new Error("KEYCLOAK_ISSUER non è un indirizzo http(s)");
+  if (!/\/realms\/[^/]+$/.test(new URL(issuer).pathname)) throw new Error("KEYCLOAK_ISSUER deve finire con /realms/<nome del realm>");
+  const allowHttp = issuer.startsWith("http://");
+  // senza TLS il codice di autorizzazione e i token viaggiano in chiaro: si accetta solo sulla stessa macchina
+  // (non `.local`: è un altro computer della rete); l'indirizzo interno è la rete privata di docker compose
+  const host = new URL(issuer).hostname;
+  const sameMachine = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+  if (allowHttp && !sameMachine) throw new Error("KEYCLOAK_ISSUER in http:// solo su localhost: altrove serve https://");
+  const internalUrl = e.KEYCLOAK_INTERNAL_URL?.replace(/\/+$/, "");
+  if (internalUrl && (!URL.canParse(internalUrl) || (internalUrl.startsWith("http://") && !allowHttp)))
+    throw new Error("KEYCLOAK_INTERNAL_URL non valido (in http:// solo se anche KEYCLOAK_ISSUER è locale)");
+  return { issuer, internalUrl, clientId: e.KEYCLOAK_CLIENT_ID!, clientSecret: e.KEYCLOAK_CLIENT_SECRET!, allowHttp };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const e = Env.parse(env);
   if (e.FLIGHT_PROVIDER === "duffel" && !e.DUFFEL_TOKEN) throw new Error("FLIGHT_PROVIDER=duffel richiede DUFFEL_TOKEN");
@@ -122,11 +160,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     e.ENTRA_TENANT_ID && e.ENTRA_CLIENT_ID && e.ENTRA_CLIENT_SECRET
       ? { tenantId: e.ENTRA_TENANT_ID, clientId: e.ENTRA_CLIENT_ID, clientSecret: e.ENTRA_CLIENT_SECRET }
       : undefined;
+  const keycloak = keycloakFrom(e);
   if (e.LOCAL_SIGNUP && !e.LOCAL_AUTH) throw new Error("LOCAL_SIGNUP=1 richiede LOCAL_AUTH=1");
-  if (!entra && !e.LOCAL_AUTH && !e.DEV_AUTH_BYPASS)
-    throw new Error("nessun accesso configurato: ENTRA_TENANT_ID, ENTRA_CLIENT_ID ed ENTRA_CLIENT_SECRET, oppure LOCAL_AUTH=1, oppure DEV_AUTH_BYPASS=1 in locale");
-  if (e.DEV_AUTH_BYPASS && (entra || e.LOCAL_AUTH || e.NODE_ENV === "production" || !isLocalUrl(e.PUBLIC_URL)))
-    throw new Error("DEV_AUTH_BYPASS vale solo in locale: non con Entra ID o LOCAL_AUTH, né in produzione, né con PUBLIC_URL su un host pubblico");
+  if (!entra && !keycloak && !e.LOCAL_AUTH && !e.DEV_AUTH_BYPASS)
+    throw new Error(
+      "nessun accesso configurato: ENTRA_TENANT_ID, ENTRA_CLIENT_ID ed ENTRA_CLIENT_SECRET, oppure KEYCLOAK_ISSUER, KEYCLOAK_CLIENT_ID e KEYCLOAK_CLIENT_SECRET, oppure LOCAL_AUTH=1, oppure DEV_AUTH_BYPASS=1 in locale",
+    );
+  if (e.DEV_AUTH_BYPASS && (entra || keycloak || e.LOCAL_AUTH || e.NODE_ENV === "production" || !isLocalUrl(e.PUBLIC_URL)))
+    throw new Error("DEV_AUTH_BYPASS vale solo in locale: non con Entra ID, Keycloak o LOCAL_AUTH, né in produzione, né con PUBLIC_URL su un host pubblico");
   const publicUrl = e.PUBLIC_URL?.replace(/\/+$/, "");
   // su http://localhost Safari non conserva i cookie Secure: se l'app è raggiungibile solo in locale senza HTTPS
   // (anche docker compose sul proprio Mac) si rinuncia al flag; con un indirizzo vero il cookie è sempre Secure
@@ -148,6 +189,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appSecret: e.APP_SECRET ?? "dev-secret-solo-locale-dev-secret-solo-locale",
     publicUrl,
     entra,
+    keycloak,
     requiredGroup: e.ENTRA_REQUIRED_GROUP,
     adminGroup: e.ENTRA_ADMIN_GROUP,
     managerGroup: e.ENTRA_MANAGER_GROUP,

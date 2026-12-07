@@ -1,5 +1,5 @@
 /**
- * Dal token di Entra al profilo dell'utente nell'app.
+ * Dal token di Entra (o di Keycloak, in fondo) al profilo dell'utente nell'app.
  *
  * Regole, nell'ordine:
  *  1. gli ospiti (claim `acct` = 1) non entrano; se c'è un gruppo obbligatorio, chi non ne fa parte non entra;
@@ -77,4 +77,18 @@ export function profileFrom(c: Claims, policy: AccessPolicy, onGroupOverage?: (e
 export function localPath(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return undefined;
   return /^[\w\-./?=&%]+$/.test(value) ? value : undefined;
+}
+
+/**
+ * Da un id_token di Keycloak al profilo. Differenze da Entra:
+ *  - subject `keycloak:<sub>`: non si confonde con un oid di Entra né con un account locale (`local:`);
+ *  - serve un'email verificata (con un'email non verificata chiunque potrebbe spacciarsi per un admin di ADMIN_USERS);
+ *  - il ruolo viene dai ruoli del realm (`roles`, mapper nel realm: deploy/keycloak/realm-voli.json), non dai gruppi.
+ */
+export function profileFromKeycloak(c: Claims, adminUsers: readonly string[]): Profile {
+  const email = typeof c.email === "string" ? c.email.trim() : "";
+  if (!email) throw new LoginRefused("Il tuo account Keycloak non ha un'email: chiedi all'amministratore di aggiungerla.");
+  if (c.email_verified !== true) throw new LoginRefused("L'email del tuo account Keycloak non è verificata.");
+  const role = roleFor({ sub: c.sub, preferred_username: email, ...(Array.isArray(c.roles) ? { roles: c.roles } : {}) }, { adminUsers });
+  return { subject: `keycloak:${c.sub}`, email, name: c.name ?? "", role };
 }
