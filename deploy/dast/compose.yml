@@ -34,6 +34,6 @@ services:
 
   # OWASP ZAP: qui per avere la versione in un solo posto (la aggiorna Dependabot). Si avvia solo da run.sh.
   zap:
-    image: zaproxy/zap-stable:2.17.0
+    image: zaproxy/zap-stable:2.17.1
     profiles: [scansione]
     volumes: [ "./report:/zap/wrk:rw" ]
