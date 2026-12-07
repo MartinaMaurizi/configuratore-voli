@@ -14,3 +14,10 @@ ignore:
     package:
       name: github.com/klauspost/compress
       location: "/usr/bin/caddy"
+  # Guava 33.6.0 dentro Keycloak 26.8.2 (ultima versione al 07/12/2026): si corregge solo con una nuova versione
+  # di Keycloak. Il difetto è un esaurimento di memoria durante la deserializzazione Java di dati non fidati; Keycloak
+  # qui riceve solo HTTP/JSON dal browser, gira su un solo nodo (nessun traffico di cluster) ed è su 127.0.0.1.
+  - vulnerability: GHSA-xxph-c9ww-hj94   # com.google.guava:guava, corretta in 33.7.2
+    package:
+      name: guava
+      location: "/opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar"
