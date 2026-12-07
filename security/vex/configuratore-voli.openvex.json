@@ -3,8 +3,8 @@
   "@id": "https://github.com/MartinaMaurizi/configuratore-voli/blob/master/security/vex/configuratore-voli.openvex.json",
   "author": "MartinaMaurizi (Configuratore voli)",
   "role": "Document Creator",
-  "timestamp": "2026-12-01T16:00:00Z",
-  "version": 1,
+  "timestamp": "2026-12-07T17:00:00Z",
+  "version": 2,
   "statements": [
     {
       "vulnerability": {
@@ -14,7 +14,11 @@
       "products": [
         {
           "@id": "pkg:github/MartinaMaurizi/configuratore-voli",
-          "subcomponents": [{ "@id": "pkg:npm/esbuild@0.18.20" }]
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/esbuild@0.18.20"
+            }
+          ]
         }
       ],
       "status": "not_affected",
@@ -23,11 +27,17 @@
       "timestamp": "2026-12-01T16:00:00Z"
     },
     {
-      "vulnerability": { "name": "GO-2026-6860" },
+      "vulnerability": {
+        "name": "GO-2026-6860"
+      },
       "products": [
         {
           "@id": "pkg:oci/configuratore-voli-caddy?repository_url=ghcr.io/martinamaurizi/configuratore-voli-caddy",
-          "subcomponents": [{ "@id": "pkg:golang/golang.org/x/net@v0.60.0" }]
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/golang.org/x/net@v0.60.0"
+            }
+          ]
         }
       ],
       "status": "under_investigation",
@@ -35,11 +45,17 @@
       "timestamp": "2026-12-01T16:00:00Z"
     },
     {
-      "vulnerability": { "name": "GO-2026-6865" },
+      "vulnerability": {
+        "name": "GO-2026-6865"
+      },
       "products": [
         {
           "@id": "pkg:oci/configuratore-voli-caddy?repository_url=ghcr.io/martinamaurizi/configuratore-voli-caddy",
-          "subcomponents": [{ "@id": "pkg:golang/github.com/klauspost/compress@v1.20.1" }]
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/github.com/klauspost/compress@v1.20.1"
+            }
+          ]
         }
       ],
       "status": "under_investigation",
@@ -47,16 +63,43 @@
       "timestamp": "2026-12-01T16:00:00Z"
     },
     {
-      "vulnerability": { "name": "CVE-2026-33555" },
+      "vulnerability": {
+        "name": "CVE-2026-33555"
+      },
       "products": [
         {
           "@id": "pkg:oci/haproxy?repository_url=index.docker.io/library/haproxy&tag=3.2.28-alpine",
-          "subcomponents": [{ "@id": "pkg:generic/haproxy@3.2.28" }]
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/haproxy@3.2.28"
+            }
+          ]
         }
       ],
       "status": "under_investigation",
       "status_notes": "Gravità Medium, non bloccante. Grype indica come correzione HAProxy 3.3.6, cioè un altro ramo: da verificare se e in quale versione è corretta nel ramo LTS 3.2 usato qui. HAProxy è raggiungibile solo dalla rete interna di docker compose e da 127.0.0.1.",
       "timestamp": "2026-12-01T16:00:00Z"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-xxph-c9ww-hj94",
+        "aliases": [
+          "CVE-2026-102554"
+        ]
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/keycloak?repository_url=quay.io/keycloak/keycloak&tag=26.8.2",
+          "subcomponents": [
+            {
+              "@id": "pkg:maven/com.google.guava/guava@33.6.0-jre"
+            }
+          ]
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Libreria dentro Keycloak 26.8.2, corretta in Guava 33.7.2: si corregge solo con una nuova versione di Keycloak (Dependabot la proporrà). Il difetto richiede la deserializzazione Java di dati non fidati; non è ancora verificato che nessun percorso di Keycloak la esegua su dati esterni. Rischio accettato temporaneamente in .grype.yaml: Keycloak è su 127.0.0.1, un solo nodo, solo HTTP/JSON.",
+      "timestamp": "2026-12-07T17:00:00Z"
     }
   ]
 }
