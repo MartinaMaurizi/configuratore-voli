@@ -85,7 +85,7 @@ function show(res){
 /**
  * Filtri come configuratore: dopo ogni scelta il server chiede a un solver SAT (DPLL, src/flights/filters.ts) quali
  * opzioni degli altri filtri portano ancora ad almeno un volo; quelle che darebbero zero risultati si spengono.
- * Un filtro già acceso resta sempre attivo, così si può togliere. Se il fornitore non dà il dato, lo si dice.
+ * Un filtro già acceso resta sempre attivo, così si può togliere. Se il fornitore non dà il dato, il filtro non si mostra.
  */
 let options=null, optionsSeq=0;
 async function filterAvailability(){
@@ -94,23 +94,24 @@ async function filterAvailability(){
   const body={carriers:view.hiddenCarriers.size?names.filter(n=>!view.hiddenCarriers.has(n)):null, bag:view.bag, refund:view.refund};
   let r;
   try{ r=await UI.api(`/api/searches/${encodeURIComponent(current.id)}/filters`,{method:"POST",body}); }
-  catch(ex){ VF.loginIfExpired(ex); return; } // senza risposta i filtri restano tutti utilizzabili
+  catch(ex){ VF.loginIfExpired(ex); return; } // senza risposta bagaglio e rimborso restano nascosti, il resto funziona
   if(seq!==optionsSeq) return; // nel frattempo è cambiato qualcosa: vale la risposta più recente
   options=r;
   let again=false;
-  const set=(id,key,opt,missing,empty)=>{
+  const set=(id,key,opt,empty)=>{
     const cb=$(id), label=cb.closest("label"), note=label.querySelector(".na");
-    // dato che il fornitore non dà (nuova ricerca con il filtro rimasto acceso): il filtro si toglie
-    if(!opt.known&&view[key]){ view[key]=false; cb.checked=false; render(); again=true; }
+    // dato che il fornitore non dà: il filtro non si mostra (e, se era rimasto acceso da un'altra ricerca, si spegne)
+    label.hidden=!opt.known;
+    if(!opt.known){ if(view[key]){ view[key]=false; cb.checked=false; render(); again=true; } return; }
     const off=!opt.available&&!view[key];
     cb.disabled=off; label.classList.toggle("disabled",off);
     if(!off){ delete label.dataset.tip; note?.remove(); return; }
-    label.dataset.tip=opt.known?empty:missing;
-    const text=opt.known?" · nessun volo con gli altri filtri":" · non disponibile";
+    label.dataset.tip=empty;
+    const text=" · nessun volo con gli altri filtri";
     if(note) note.textContent=text; else label.insertAdjacentHTML("beforeend",`<span class="na">${esc(text)}</span>`);
   };
-  set("f-bag","bag",r.bag,"Il fornitore dei voli non indica il bagaglio in stiva per questi risultati.","Con i filtri scelti nessun volo ha il bagaglio in stiva.");
-  set("f-refund","refund",r.refund,"Il fornitore dei voli non indica se queste tariffe sono rimborsabili.","Con i filtri scelti nessun volo ha una tariffa rimborsabile.");
+  set("f-bag","bag",r.bag,"Con i filtri scelti nessun volo ha il bagaglio in stiva.");
+  set("f-refund","refund",r.refund,"Con i filtri scelti nessun volo ha una tariffa rimborsabile.");
   $("res-count").dataset.tip=`Filtri verificati da un solver SAT (DPLL): ${r.stats.variables} variabili, ${r.stats.clauses} clausole, ${r.stats.decisions} scelte, ${r.stats.conflicts} ritorni indietro.`;
   if(again) filterAvailability(); // gli altri filtri vanno ricalcolati senza quello tolto
 }
