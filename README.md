@@ -34,7 +34,7 @@ l'interfaccia `FlightProvider` (`src/flights/types.ts`):
   (`src/flights/providers/serpapi.ts`). Solo andata = 1 ricerca SerpApi; andata e ritorno = 1 + `SERPAPI_RETURN_OPTIONS`
   (default 3), perché Google Flights dà i ritorni di un'andata solo con una seconda chiamata: si completano le andate
   migliori e si compongono offerte andata + ritorno col prezzo totale. Bagaglio e rimborsabilità non sono disponibili
-  (Google li dà solo come testo): i due filtri si disattivano con «non disponibile» e spariscono dal confronto. SerpApi legge le pagine di Google Flights: i termini d'uso di Google restano una zona
+  (Google li dà solo come testo): i due filtri non compaiono e spariscono dal confronto. SerpApi legge le pagine di Google Flights: i termini d'uso di Google restano una zona
   grigia, quindi va bene per una demo, non per un uso commerciale;
 - `duffel`: adattatore per l'API Duffel v2 (`src/flights/providers/duffel.ts`), scritto sulla documentazione e
   provato con una risposta d'esempio; va verificato con un token vero.
@@ -171,7 +171,7 @@ l'inventario).
 
 Dopo ogni scelta nei filtri (compagnie, bagaglio in stiva, rimborsabile) la pagina chiede a
 `POST /api/searches/:id/filters` quali opzioni degli altri filtri portano ancora ad almeno un volo; le altre si
-spengono con il motivo («nessun volo con gli altri filtri», o «non disponibile» se il fornitore non dà il dato).
+spengono con il motivo («nessun volo con gli altri filtri»); bagaglio e rimborso non compaiono se il fornitore non dà il dato.
 
 Il server traduce i voli della ricerca in una formula logica in forma normale congiuntiva (`src/flights/filters.ts`)
 e la risolve con DPLL (`src/flights/sat/dpll.ts`, senza librerie): propagazione unitaria, letterali puri, scelta e
