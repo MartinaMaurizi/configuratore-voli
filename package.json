@@ -20,7 +20,7 @@
     "user:remove": "tsx --env-file-if-exists=.env scripts/user-remove.ts"
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite": "^0.6.3",
     "@fastify/secure-session": "^8.4.2",
     "@fastify/static": "^11.0.0",
     "drizzle-orm": "^0.45.4",
