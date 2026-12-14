@@ -3,7 +3,7 @@
 # Debian 13 (trixie): in Debian 12 alcune vulnerabilità di glibc non verranno corrette (docs/sicurezza).
 
 # ── build: dipendenze complete e compilazione TypeScript ──
-FROM node:26.14.0-trixie-slim AS build
+FROM node:26.15.0-trixie-slim AS build
 WORKDIR /srv
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -12,13 +12,13 @@ COPY src ./src
 RUN npm run build
 
 # ── dipendenze di produzione, installate con npm in uno stadio a parte ──
-FROM node:26.14.0-trixie-slim AS deps
+FROM node:26.15.0-trixie-slim AS deps
 WORKDIR /srv
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # ── immagine finale: solo Node, dipendenze di produzione e codice compilato ──
-FROM node:26.14.0-trixie-slim
+FROM node:26.15.0-trixie-slim
 ENV NODE_ENV=production
 # aggiornamenti di sicurezza del sistema; npm, npx e corepack servono solo a installare, non a eseguire l'app:
 # toglierli riduce la superficie d'attacco (npm porta con sé ~140 pacchetti)
