@@ -128,9 +128,10 @@ Con docker compose l'unico ingresso è Caddy (servizio `lb`) su **https://voli.l
 
 - Caddy crea la CA al primo avvio e la conserva nel volume `caddy_data`; il certificato del sito (ECDSA P-256, SAN
   `voli.localhost`) dura 12 ore e si rinnova da solo;
-- il browser si fida dopo `bash deploy/caddy/fidati.sh`, che copia il certificato radice (pubblico) nel portachiavi di
-  sistema del Mac, solo per l'uso SSL; `bash deploy/caddy/fidati.sh togli` lo toglie;
-- la chiave della CA resta nel volume: chi la ottiene può firmare certificati che questo Mac accetta per qualunque sito.
+- il browser si fida dopo `bash deploy/caddy/fidati.sh`, che copia il certificato radice (pubblico) nel portachiavi
+  del tuo utente (login), solo per l'uso SSL, senza sudo: la password la chiede macOS in una finestra;
+  `bash deploy/caddy/fidati.sh togli` lo toglie;
+- la chiave della CA resta nel volume: chi la ottiene può firmare certificati che il tuo utente accetta per qualunque sito.
   Il volume non si copia altrove; quando non serve più: `fidati.sh togli` e `docker compose down -v`.
 
 Insieme a HTTPS: `Strict-Transport-Security` (un anno, solo questo nome), cookie di sessione `Secure` (l'app riceve
