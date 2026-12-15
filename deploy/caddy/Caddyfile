@@ -1,11 +1,27 @@
-# Bilanciatore davanti alle copie dell'app (docker compose, servizio "lb").
+# Ingresso dell'app (docker compose, servizio "lb"): HTTPS e bilanciamento fra le copie.
+#
+# Certificato (CADDY_TLS):
+#   internal (default)  lo firma la CA privata di Caddy, creata al primo avvio e conservata nel volume caddy_data,
+#                       rinnovato da solo; il browser si fida dopo `bash deploy/caddy/fidati.sh`
+#   "/certs/fullchain.pem /certs/privkey.pem"   un certificato vero, con i file montati in /certs
+# Con un dominio pubblico (SITE_ADDRESS) e le porte 80/443 si può anche lasciare che Caddy lo chieda a Let's Encrypt.
 #
 # "app" nel DNS di Docker restituisce l'indirizzo di ogni replica: Caddy li rilegge ogni 5 secondi (repliche aggiunte
 # o tolte), distribuisce a turno le richieste e, se una copia non risponde, riprova su un'altra e la mette da parte
 # per 30 secondi. Conta come guasto solo una copia che non risponde, non una risposta 5xx: un errore del fornitore
 # voli o un failover del database non devono far scartare copie sane. Caddy sostituisce X-Forwarded-For col vero IP
-# del client (limite ai tentativi).
-:80 {
+# del client (limite ai tentativi) e passa X-Forwarded-Proto: https (cookie Secure, con TRUST_PROXY=1 nell'app).
+{
+	http_port {$HTTP_PORT:8090}
+	https_port {$HTTPS_PORT:8443}
+	# il passaggio da HTTP a HTTPS lo fa l'ultimo blocco, per qualunque nome
+	auto_https disable_redirects
+}
+
+{$SITE_ADDRESS:voli.localhost} {
+	tls {$CADDY_TLS:internal}
+	# per un anno il browser non riprova in HTTP (solo questo nome, non i sottodomini)
+	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy {
 		dynamic a {
 			name app
@@ -18,4 +34,9 @@
 		fail_duration 30s
 		max_fails 1
 	}
+}
+
+# Chi arriva in HTTP (anche su http://localhost:8090) passa all'indirizzo HTTPS: niente pagine in chiaro.
+http:// {
+	redir https://{$SITE_ADDRESS:voli.localhost}:{$HTTPS_PORT:8443}{uri} permanent
 }

@@ -68,7 +68,8 @@ Con Docker: 2 copie dell'app, PostgreSQL 16 con failover automatico e bilanciato
 
 ```bash
 cp .env.example .env          # APP_SECRET e LOCAL_AUTH=1 (o Entra)
-docker compose up -d --build  # http://localhost:8090
+docker compose up -d --build  # https://voli.localhost:8443 (http://localhost:8090 ci rimanda)
+bash deploy/caddy/fidati.sh   # una volta: il Mac si fida della CA di Caddy (vedi «HTTPS»)
 DATABASE_URL=postgresql://voli:voli@localhost:55433/voli npm run user:add -- --email admin@example.com --name Admin --role admin
 ```
 
@@ -79,7 +80,7 @@ DATABASE_URL=postgresql://voli:voli@localhost:55433/voli npm run user:add -- --e
 ```
                  ┌─ app (copia 1) ─┐
 browser → Caddy ─┤                 ├─ HAProxy ─┬─ pg1 (PostgreSQL + Patroni) ─┐
- :8090           └─ app (copia 2) ─┘   :55433  └─ pg2 (PostgreSQL + Patroni) ─┴─ etcd1 · etcd2 · etcd3
+ :8443 (HTTPS)   └─ app (copia 2) ─┘   :55433  └─ pg2 (PostgreSQL + Patroni) ─┴─ etcd1 · etcd2 · etcd3
 ```
 
 | Livello | Cosa succede se un pezzo si ferma |
@@ -113,12 +114,35 @@ il processo Node si chiuderebbe. Le copie si fidano di `X-Forwarded-For` solo co
 compose, dove sono raggiungibili solo da Caddy). Resta in memoria solo una cache dell'utente di un minuto.
 
 ```bash
-for i in 1 2 3 4; do curl -s localhost:8090/api/health; echo; done   # "instance" alterna fra le copie
+for i in 1 2 3 4; do curl -s https://voli.localhost:8443/api/health; echo; done   # "instance" alterna fra le copie
 docker stop configuratore-voli-app-1                                  # una copia giù: il sito resta su
 open http://localhost:7000                                            # HAProxy: quale nodo è primario (verde)
 docker compose exec pg1 /opt/patroni/bin/patronictl -c /etc/patroni/patroni.yml list   # stato del cluster
 bash deploy/failover-demo.sh                                          # failover del database dal vivo
 ```
+
+## HTTPS
+
+Con docker compose l'unico ingresso è Caddy (servizio `lb`) su **https://voli.localhost:8443**; chi apre
+`http://localhost:8090` viene rimandato lì (301). Il certificato lo firma la **CA privata di Caddy** (`tls internal`):
+
+- Caddy crea la CA al primo avvio e la conserva nel volume `caddy_data`; il certificato del sito (ECDSA P-256, SAN
+  `voli.localhost`) dura 12 ore e si rinnova da solo;
+- il browser si fida dopo `bash deploy/caddy/fidati.sh`, che copia il certificato radice (pubblico) nel portachiavi
+  del tuo utente (login), solo per l'uso SSL, senza sudo: la password la chiede macOS in una finestra;
+  `bash deploy/caddy/fidati.sh togli` lo toglie;
+- la chiave della CA resta nel volume: chi la ottiene può firmare certificati che il tuo utente accetta per qualunque sito.
+  Il volume non si copia altrove; quando non serve più: `fidati.sh togli` e `docker compose down -v`.
+
+Insieme a HTTPS: `Strict-Transport-Security` (un anno, solo questo nome), cookie di sessione `Secure` (l'app riceve
+`PUBLIC_URL` in HTTPS e `X-Forwarded-Proto` da Caddy con `TRUST_PROXY=1`), redirect di Keycloak sull'indirizzo HTTPS.
+`voli.localhost` tiene i cookie separati dagli altri servizi su `localhost`.
+
+Per un certificato vero: `CADDY_TLS="/certs/fullchain.pem /certs/privkey.pem"` con i file montati in `/certs`, oppure
+un dominio pubblico in `SITE_ADDRESS` con le porte 80/443, e Caddy lo chiede da solo a Let's Encrypt.
+
+Resta in HTTP **Keycloak** (`start-dev` su `localhost:8180`, solo sulla macchina): per la produzione va in modalità
+`start` con HTTPS e PostgreSQL. `npm run dev` resta su `http://localhost:8090`.
 
 ## Pipeline CI/CD e sicurezza
 
@@ -231,7 +255,7 @@ Gli ospiti del tenant e chi è fuori da `ENTRA_REQUIRED_GROUP` ricevono 403. Log
 **Registrare l'app** (portale Azure → Microsoft Entra ID → App registrations → New registration):
 
 1. Account solo di questo tenant; redirect URI di tipo **Web**: `PUBLIC_URL/auth/callback`
-   (in locale `http://localhost:8090/auth/callback`).
+   (in locale `http://localhost:8090/auth/callback` con `npm run dev`, `https://voli.localhost:8443/auth/callback` con docker compose).
 2. Certificates & secrets → nuovo client secret → `ENTRA_CLIENT_SECRET`.
 3. Token configuration → claim `groups` e, se serve, `acct` (riconosce gli ospiti); oppure App roles con Value
    `Manager` / `Admin`, che hanno la precedenza sui gruppi.
