@@ -5,7 +5,7 @@
 # va tolta quando la correzione arriva (Dependabot propone le nuove versioni delle immagini).
 ignore:
   # Librerie Go compilate dentro il binario di Caddy 2.11.9: si correggono solo con una nuova versione di Caddy.
-  # Caddy qui è solo il bilanciatore locale (porta 127.0.0.1:8090), non esposto alla rete.
+  # Caddy qui è solo l'ingresso locale (127.0.0.1:8443 e 8090), non esposto alla rete.
   - vulnerability: GO-2026-6860   # golang.org/x/net, corretta in 0.62.0
     package:
       name: golang.org/x/net

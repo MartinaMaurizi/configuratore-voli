@@ -1,7 +1,8 @@
 # Configuratore voli — alta affidabilità: più copie dell'app e database con failover automatico.
 #
 #   cp .env.example .env            (APP_SECRET, LOCAL_AUTH=1 e/o ENTRA_*, FLIGHT_PROVIDER…)
-#   docker compose up -d --build    → app su http://localhost:8090, stato del database su http://localhost:7000
+#   docker compose up -d --build    → app su https://voli.localhost:8443, stato del database su http://localhost:7000
+#   bash deploy/caddy/fidati.sh      → una volta: il Mac si fida della CA di Caddy (niente avviso nel browser)
 #
 #   etcd1-3  archivio del cluster: chi è il primario (3 nodi: decidono a maggioranza, uno può cadere)
 #   pg1, pg2 PostgreSQL 16 gestito da Patroni: un primario e una replica sincrona; se il primario cade, Patroni
@@ -9,7 +10,7 @@
 #   haproxy  unico indirizzo del database per l'app: manda le connessioni sempre al primario
 #   migrate  applica le migrazioni una volta ed esce; le copie dell'app partono solo se è andato a buon fine
 #   app      l'applicazione, APP_REPLICAS copie (default 2), senza porte sull'host
-#   lb       Caddy: unico ingresso dell'app, distribuisce le richieste e salta le copie che non rispondono
+#   lb       Caddy: unico ingresso dell'app, in HTTPS; distribuisce le richieste e salta le copie che non rispondono
 #
 # Restano singoli (in produzione: servizi gestiti o ridondati): haproxy e lb.
 # Versioni delle immagini fissate: le aggiorna Dependabot con pull request verificate da CI e scansione di sicurezza.
@@ -92,6 +93,8 @@ services:
       MIGRATE_ON_START: "0"
       # le copie sono raggiungibili solo da Caddy, che riscrive X-Forwarded-For: ci si può fidare
       TRUST_PROXY: "1"
+      # l'indirizzo HTTPS di Caddy (prevale su PUBLIC_URL del .env, che resta quello di `npm run dev`)
+      PUBLIC_URL: &site-url https://${SITE_ADDRESS:-voli.localhost}:${HTTPS_PORT:-8443}
       DATABASE_URL: *db-url
       # l'app parla con Keycloak sulla rete interna; il browser lo vede su localhost:8180 (KEYCLOAK_ISSUER in .env)
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/voli
@@ -116,7 +119,7 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
-      KEYCLOAK_APP_URL: ${PUBLIC_URL:-http://localhost:8090}
+      KEYCLOAK_APP_URL: *site-url
       KC_PASSWORD_GIULIA: ${KC_PASSWORD_GIULIA:-}
       KC_PASSWORD_PAOLO: ${KC_PASSWORD_PAOLO:-}
       KC_PASSWORD_SARA: ${KC_PASSWORD_SARA:-}
@@ -134,8 +137,17 @@ services:
 
   lb:
     build: ./deploy/caddy
-    ports: [ "127.0.0.1:8090:80" ]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-voli.localhost}
+      HTTP_PORT: ${HTTP_PORT:-8090}
+      HTTPS_PORT: ${HTTPS_PORT:-8443}
+      CADDY_TLS: ${CADDY_TLS:-internal}
+    # HTTP solo per passare a HTTPS
+    ports: [ "127.0.0.1:${HTTP_PORT:-8090}:${HTTP_PORT:-8090}", "127.0.0.1:${HTTPS_PORT:-8443}:${HTTPS_PORT:-8443}" ]
+    # caddy_data: la CA privata e i certificati; senza volume a ogni ricreazione cambierebbe la CA e il browser
+    # tornerebbe ad avvisare
+    volumes: [ "caddy_data:/data", "caddy_config:/config" ]
     depends_on: [ app ]
     restart: unless-stopped
 
-volumes: { etcd1: {}, etcd2: {}, etcd3: {}, pg1: {}, pg2: {} }
+volumes: { etcd1: {}, etcd2: {}, etcd3: {}, pg1: {}, pg2: {}, caddy_data: {}, caddy_config: {} }

@@ -23,7 +23,7 @@ docker run --rm --network $NET -e PGPASSWORD=voli postgres:16-bookworm bash -c '
     echo "$(date +%s.%N | cut -c1-13) $r $i"; sleep 0.2
   done' > .data/writes.log 2>&1 &
 W=$!
-( for i in $(seq 1 140); do echo "$(python3 -c 'import time; print(f"{time.time():.2f}")') $(curl -s -m 3 -o /dev/null -w '%{http_code}' localhost:8090/api/health)"; sleep 0.2; done ) > .data/health.log &
+( for i in $(seq 1 140); do echo "$(python3 -c 'import time; print(f"{time.time():.2f}")') $(curl -sk -m 3 -o /dev/null -w '%{http_code}' https://voli.localhost:8443/api/health)"; sleep 0.2; done ) > .data/health.log &
 H=$!
 sleep 8
 K=$(now); echo ">>> docker kill $LEADER"
