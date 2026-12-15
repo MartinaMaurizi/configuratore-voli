@@ -14,6 +14,11 @@ ignore:
     package:
       name: github.com/klauspost/compress
       location: "/usr/bin/caddy"
+  # stesso difetto di GO-2026-6865 (zstd, panic su frame di due blocchi), dal 15/12 Grype lo riporta anche con l'id GHSA
+  - vulnerability: GHSA-fpmh-frq8-7rj8   # alias di GO-2026-6865 e CVE-2026-116591
+    package:
+      name: github.com/klauspost/compress
+      location: "/usr/bin/caddy"
   # Guava 33.6.0 dentro Keycloak 26.8.2 (ultima versione al 07/12/2026): si corregge solo con una nuova versione
   # di Keycloak. Il difetto è un esaurimento di memoria durante la deserializzazione Java di dati non fidati; Keycloak
   # qui riceve solo HTTP/JSON dal browser, gira su un solo nodo (nessun traffico di cluster) ed è su 127.0.0.1.

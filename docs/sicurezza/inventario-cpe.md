@@ -90,7 +90,7 @@ Medium da verificare (sotto).
 | Caddy | zlib (Alpine) | 1.3.2-r1 | 1.4-r0 | **Critical**: CVE-2026-4738 |
 | Caddy, HAProxy | libssl3 / libcrypto3 (OpenSSL) | 3.5.9-r0 | 3.5.9-r1 | High: 4 CVE |
 | Caddy, etcd | golang.org/x/net | 0.60.0 / 0.61.0 | 0.62.0 | High: GO-2026-6860 |
-| Caddy, etcd | github.com/klauspost/compress | 1.20.1 / 1.18.7 | 1.20.2 | High: GO-2026-6865 |
+| Caddy, etcd | github.com/klauspost/compress | 1.20.1 / 1.18.7 | 1.20.2 | High: GO-2026-6865 (alias GHSA-fpmh-frq8-7rj8) |
 
 ### Critical senza correzione
 

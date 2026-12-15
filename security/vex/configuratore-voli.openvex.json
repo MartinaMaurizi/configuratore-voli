@@ -46,7 +46,11 @@
     },
     {
       "vulnerability": {
-        "name": "GO-2026-6865"
+        "name": "GO-2026-6865",
+        "aliases": [
+          "GHSA-fpmh-frq8-7rj8",
+          "CVE-2026-116591"
+        ]
       },
       "products": [
         {
